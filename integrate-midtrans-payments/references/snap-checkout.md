@@ -207,8 +207,10 @@ Do not fulfill from Snap JS callbacks. Fulfillment requires a verified notificat
 Classic notification signature:
 
 ```text
-SHA512(order_id + status_code + gross_amount + serverKey)
+SHA512(order_id + status_code + gross_amount + signatureSecretKey)
 ```
+
+`signatureSecretKey` is the merchant's **Signature Secret Key** from the Midtrans dashboard (`MIDTRANS_SIGNATURE_SECRET_KEY`). It is a different secret from the server key: the server key authenticates API calls, the Signature Secret Key verifies notifications. Do not verify with the server key; a handler that does rejects every genuine notification.
 
 Use the raw `gross_amount` string from the notification payload. Do not parse and reformat it before hashing.
 
@@ -309,7 +311,7 @@ Do not enable an advanced feature just because it exists. Tie every feature to a
 | 401 from token endpoint | Wrong key type or sandbox/live mismatch | Check server key is backend-only and endpoint environment matches key environment. |
 | Method unavailable in Snap | Method inactive or invalid `enabled_payments` value | Check dashboard activation and local method-to-Snap-code mapping. |
 | Duplicate order id error | Reused provider order id after a transaction exists | Create a new attempt id and keep local order linkage. |
-| Webhook signature mismatch | Wrong server key or reformatted amount | Recompute using raw `gross_amount` string from payload. |
+| Webhook signature mismatch | Handler hashes with the server key instead of the Signature Secret Key, wrong-environment key, or reformatted amount | Confirm the handler reads `MIDTRANS_SIGNATURE_SECRET_KEY` (not the server key) for the same environment, and recompute using the raw `gross_amount` string from the payload. |
 | Order remains pending after customer paid | Callback URL unreachable, invalid signature, stale status mapping, or missing idempotency | Inspect webhook logs, status lookup, and state transition guard. |
 | Status lookup returns not found after token creation | Customer has not selected/confirmed a method yet | Treat as not attempted, keep order recoverable. |
 | Popup closes without payment | Customer closed Snap or token/page expired | Preserve order state and show continue/retry options. |
@@ -318,13 +320,13 @@ Do not enable an advanced feature just because it exists. Tie every feature to a
 
 ## Snap Production Checklist
 
-- Sandbox and production server/client keys are separated.
+- Sandbox and production server keys, client keys, and Signature Secret Keys are separated.
 - Backend token endpoint uses server key only; frontend uses client key only.
 - Sandbox Snap JS URL is not used in production.
 - Production dashboard methods are activated for every `enabled_payments` value.
 - Production Payment Notification URL is public HTTPS and returns 2xx without redirects.
 - Finish/unfinish/error redirects are UX redirects, not fulfillment signals.
-- Signature verification uses the production server key in production.
+- Signature verification uses the production Signature Secret Key in production, never the server key.
 - Webhook handler covers `settlement`, `capture`, `pending`, `deny`, `cancel`, `expire`, `failure`, `refund`, and `partial_refund`.
 - Webhook handler is idempotent and monotonic.
 - Core API status lookup handles not-found-before-method-selection.

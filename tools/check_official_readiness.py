@@ -264,7 +264,7 @@ def check_scripts() -> None:
 
 
 def check_snap_fixtures() -> None:
-    env = {"MIDTRANS_SERVER_KEY": "SB-Mid-server-test"}
+    env = {"MIDTRANS_SIGNATURE_SECRET_KEY": "SB-signature-secret-test"}
     for name in (
         "snap-notification-settlement.json",
         "snap-notification-pending.json",
@@ -286,16 +286,22 @@ def check_safety_behaviors() -> None:
     replay = str(SKILL / "scripts" / "replay_snap_webhook.sh")
     remote = run(
         [replay, "--target-url", "https://example.com/hook", "--fixture", fixture],
-        env={"MIDTRANS_SERVER_KEY": "SB-Mid-server-test"},
+        env={"MIDTRANS_SIGNATURE_SECRET_KEY": "SB-signature-secret-test"},
     )
     if remote.returncode != 2 or "Refusing to POST without --remote-target" not in remote.stderr:
         fail("remote Snap replay refusal did not trigger as expected")
     production = run(
         [replay, "--fixture", fixture, "--dry-run"],
-        env={"MIDTRANS_SERVER_KEY": "Mid-server-prod"},
+        env={"MIDTRANS_SIGNATURE_SECRET_KEY": "prod-signature-secret"},
     )
     if production.returncode != 2 or "--allow-production" not in production.stderr:
-        fail("production-looking server key refusal did not trigger as expected")
+        fail("production-looking signature secret key refusal did not trigger as expected")
+    server_key_only = run(
+        [replay, "--fixture", fixture, "--dry-run"],
+        env={"MIDTRANS_SERVER_KEY": "SB-Mid-server-test", "MIDTRANS_SIGNATURE_SECRET_KEY": ""},
+    )
+    if server_key_only.returncode != 2 or "MIDTRANS_SIGNATURE_SECRET_KEY" not in server_key_only.stderr:
+        fail("server key alone must not be accepted for notification signatures")
     public_key = run(
         [
             str(SKILL / "scripts" / "verify_bisnap_notification.py"),

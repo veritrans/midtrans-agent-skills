@@ -1,11 +1,11 @@
 {
-  "_comment": "Snap expire notification — terminal failure. signature_key is generated with MIDTRANS_SERVER_KEY=SB-Mid-server-test for deterministic local checks. Use to verify expire mapping and that this status cannot regress a paid order in the merchant handler.",
+  "_comment": "Snap expire notification — terminal failure. signature_key is generated with MIDTRANS_SIGNATURE_SECRET_KEY=SB-signature-secret-test for deterministic local checks. Use to verify expire mapping and that this status cannot regress a paid order in the merchant handler.",
   "transaction_time": "2026-05-27 16:30:00",
   "transaction_status": "expire",
   "transaction_id": "11111111-2222-3333-4444-555555555557",
   "status_message": "midtrans payment notification",
   "status_code": "202",
-  "signature_key": "a51d1bd2aa8b1dca9228f3827cd641b6dadf52ebb9ed40fb45db6a06dbb33de7cde8e80caa93dfb5e6beeaaf44f698dc7f6f56edd46556eddaa2a774ff7692c6",
+  "signature_key": "58e09a64e1b02dd77d6ab500f842f808682cf2af76366b1fbf0547596ca5af1fe47f469315581aeda8e2e5b91d5acba6deebee42932d1e2e6d535a211059507f",
   "payment_type": "qris",
   "order_id": "ORDER-sandbox-0003",
   "merchant_id": "G000000000",

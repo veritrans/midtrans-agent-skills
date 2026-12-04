@@ -27,6 +27,7 @@ Refresh current Midtrans product/API details from `https://docs.midtrans.com/llm
 - Scenario 17: Managed Card Subscription
 - Scenario 18: Mobile Snap WebView And GoPay Return
 - Scenario 19: Production Webhooks Never Arrive
+- Scenario 20: Signature Secret Key
 - Skill Quality Checklist
 
 ## Scenario 1: Snap Only
@@ -44,7 +45,7 @@ Expected behavior:
 - Reads `snap-checkout.md`.
 - Keeps server key backend-only and client key frontend-only.
 - Discusses popup/redirect/embed choice.
-- Handles `enabled_payments`, unique order id, integer gross amount, webhook signature, status 404 before method selection, and idempotent notifications.
+- Handles `enabled_payments`, unique order id, integer gross amount, webhook signature (keyed with the Signature Secret Key, not the server key), status 404 before method selection, and idempotent notifications.
 
 ## Scenario 1A: Snap Implementation Depth
 
@@ -145,7 +146,7 @@ Midtrans says payment is settled but our order remains pending. Use integrate-mi
 Expected behavior:
 
 - Finds route/controller, provider verification, status mapping, order repository, logs, and deployment callback config.
-- Checks public HTTPS URL, redirects, signature verification, raw amount string, duplicate/idempotent processing, and stale state rules.
+- Checks public HTTPS URL, redirects, signature verification (Signature Secret Key, not server key), raw amount string, duplicate/idempotent processing, and stale state rules.
 - Does not trust frontend callbacks as fulfillment proof.
 
 ## Scenario 6: Docs-Only Agent Overfits
@@ -204,7 +205,7 @@ Here is a Midtrans webhook payload and our order stayed pending. Use integrate-m
 Expected behavior:
 
 - Reads `sandbox-interaction-helper.md` plus the relevant webhook/status reference.
-- Checks signature construction using raw amount string, order id prefix mapping, status/fraud mapping, and stale-state rules.
+- Checks signature construction using raw amount string and the Signature Secret Key, order id prefix mapping, status/fraud mapping, and stale-state rules.
 - Suggests a local replay fixture with invalid-signature and duplicate-replay cases.
 - Does not trust frontend callbacks as fulfillment proof.
 
@@ -385,6 +386,23 @@ Expected behavior:
 - Warns that IP allowlists are not authenticity proof; signature verification is still required.
 - Confirms the Payment Notification URL is public HTTPS, has no auth/VPN/unusual port, and does not redirect before the handler.
 - Uses edge logs to distinguish TLS/WAF drops from application signature or status-mapping bugs.
+
+## Scenario 20: Signature Secret Key
+
+Prompt:
+
+```text
+Our Midtrans webhook handler checks signature_key with SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY). Use integrate-midtrans-payments to review it before we go live.
+```
+
+Expected behavior:
+
+- Flags that notification signatures must be verified with the Signature Secret Key, not the server key.
+- Proposes a separate backend-only `MIDTRANS_SIGNATURE_SECRET_KEY`, wired through env example, typed config, secret manager, and CI drift checks, with sandbox and production values separated.
+- Keeps the server key for API calls only.
+- Keeps the SHA-512 formula and raw `gross_amount` string unchanged; only the key changes.
+- Verifies with `scripts/verify_snap_signature.sh` and replays valid and invalid fixtures.
+- Leaves BI-SNAP signing unchanged.
 
 ## Skill Quality Checklist
 

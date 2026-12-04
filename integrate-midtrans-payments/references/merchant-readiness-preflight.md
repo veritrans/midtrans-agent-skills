@@ -51,13 +51,13 @@ If no Midtrans account exists yet, do not implement production cutover tasks. Pr
 
 Confirm or infer:
 
-- Sandbox server key/client key exist and are loaded from env or secret manager, not chat.
+- Sandbox server key, client key, and Signature Secret Key exist and are loaded from env or secret manager, not chat.
 - Production credentials are absent from local tests unless the user explicitly approved a live runbook.
 - `is_production` or equivalent cannot accidentally point sandbox keys at production URLs or production keys at sandbox URLs.
 - Base URL overrides, callback URLs, and redirect URLs are environment-specific.
 - CI, deployment config, secret manager bindings, and drift tests cover every required variable.
 
-For Snap, server key belongs backend-only; client key is only for Snap JS. For BI-SNAP, private keys, client secrets, access tokens, and customer authorization tokens belong server-side only.
+For Snap, server key belongs backend-only and is used only for API calls; the Signature Secret Key is backend-only and is used only to verify notification signatures; client key is only for Snap JS. For BI-SNAP, private keys, client secrets, access tokens, and customer authorization tokens belong server-side only.
 
 ## Flow And Product Scope
 
@@ -118,7 +118,7 @@ For a B2B invoice-payment request, do not start with code. First capture:
 - merchant has a Midtrans account and sandbox dashboard access,
 - Snap is the intended product because hosted payment UI is acceptable,
 - invoices become payable only after they are locked and have integer IDR totals,
-- sandbox server key is available through backend env/secret manager,
+- sandbox server key and Signature Secret Key are available through backend env/secret manager,
 - dashboard notification URL will be `https://<api-domain>/.../midtrans/.../notifications`,
 - finish/unfinish/error URLs return users to the billing page,
 - proof target is local deterministic tests first, then a sandbox Snap redirect payment.

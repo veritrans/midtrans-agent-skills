@@ -62,8 +62,10 @@ Persist `payment_url`, the Payment Link `order_id` or `payment_link_id`, expiry,
 Payment Link uses the same notification format as Snap and Core API. Reuse the existing dispatcher and signature verifier:
 
 ```text
-SHA512(order_id + status_code + gross_amount + serverKey)
+SHA512(order_id + status_code + gross_amount + signatureSecretKey)
 ```
+
+The key is the Signature Secret Key (`MIDTRANS_SIGNATURE_SECRET_KEY`), not the server key used for the Payment Link API.
 
 `scripts/verify_snap_signature.sh` works unchanged for Payment Link notifications.
 
@@ -87,7 +89,7 @@ For reusable links (`usage_limit > 1`), reconcile each successful payment as a d
 
 ## Payment Link Production Checklist
 
-- Sandbox and production server keys separated; sandbox URLs not used in production payment workflows.
+- Sandbox and production server keys and Signature Secret Keys separated; sandbox URLs not used in production payment workflows.
 - Production Payment Notification URL configured for the same merchant account; reuse Snap webhook handler.
 - For each `enabled_payments` value: production dashboard activation confirmed.
 - Operator runbook exists for: regenerating a lost link, cancelling a link, marking an offline-paid invoice as paid.

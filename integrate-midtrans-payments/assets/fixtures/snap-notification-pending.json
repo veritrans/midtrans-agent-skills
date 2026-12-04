@@ -1,11 +1,11 @@
 {
-  "_comment": "Snap pending notification — async method awaiting payment. signature_key is generated with MIDTRANS_SERVER_KEY=SB-Mid-server-test for deterministic local checks. Use to verify the merchant handler displays a recovery page and does not regress an already-paid order.",
+  "_comment": "Snap pending notification — async method awaiting payment. signature_key is generated with MIDTRANS_SIGNATURE_SECRET_KEY=SB-signature-secret-test for deterministic local checks. Use to verify the merchant handler displays a recovery page and does not regress an already-paid order.",
   "transaction_time": "2026-05-27 14:30:00",
   "transaction_status": "pending",
   "transaction_id": "11111111-2222-3333-4444-555555555556",
   "status_message": "midtrans payment notification",
   "status_code": "201",
-  "signature_key": "db70270f6c27da2b564d4fffd9df3eeae578a7afba22bf5e6071711c7914d7a3d22ccaa533e864cf53742ca73c9e63016b0cbc1f97ee253a77b24b7a410d876a",
+  "signature_key": "b036b60f10c4e122443b9b15418440bb26f92ebb4e698a1bb61349845cb7d28a666edd2ef51a91081c7e65029906468e7cc673d1a6509e67cbf56f1694e1624b",
   "payment_type": "bank_transfer",
   "order_id": "ORDER-sandbox-0002",
   "merchant_id": "G000000000",

@@ -47,7 +47,7 @@ What the skill enforces:
 
 - Inspects your project and confirms merchant readiness (account, sandbox keys, active payment methods, callback URLs) before writing code.
 - Routes each payment method to the right Midtrans product instead of mixing Snap, Core API, and BI-SNAP request shapes.
-- Keeps server keys and signing on the backend, verifies webhook signatures, and fulfills orders only from trusted signals.
+- Keeps server keys, Signature Secret Keys, and signing on the backend, verifies webhook signatures with the Signature Secret Key, and fulfills orders only from trusted signals.
 - Verifies in sandbox with deterministic signature checks and webhook replay before any go-live step.
 
 Manually copied skills do not auto-update — refresh the folder before major payment work.

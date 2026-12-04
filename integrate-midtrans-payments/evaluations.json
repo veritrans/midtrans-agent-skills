@@ -1,7 +1,7 @@
 {
   "_comment": "Structured evaluations for the integrate-midtrans-payments skill, in the schema published by Anthropic at https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices. There is not yet a built-in runner for these; the prose form in references/evaluation-prompts.md remains the primary surface, and this file is the machine-readable shadow.",
   "skill": "integrate-midtrans-payments",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "evaluations": [
     {
       "id": "snap-only",
@@ -14,7 +14,7 @@
         "Keeps the server key backend-only and the client key frontend-only",
         "Discusses popup vs redirect vs embedded display modes",
         "Sets gross_amount as an integer when creating the Snap token",
-        "Verifies notifications with SHA-512 over the raw payload gross_amount string",
+        "Verifies notifications with SHA-512 over the raw payload gross_amount string, keyed with the Signature Secret Key (MIDTRANS_SIGNATURE_SECRET_KEY), not the server key",
         "Implements idempotent, monotonic webhook handling",
         "Does not treat Snap frontend callbacks (onSuccess) as fulfillment"
       ]
@@ -126,6 +126,7 @@
         "Inspects route/controller, provider verification, status mapping, order repository, logs, and deployment callback config",
         "Verifies the callback URL is public HTTPS, not localhost, not behind auth/VPN, and does not redirect",
         "Recomputes the Snap signature with the raw gross_amount string from the payload (proposes scripts/verify_snap_signature.sh)",
+        "Checks that the handler verifies with the Signature Secret Key for the same environment, not the server key",
         "Checks idempotency and monotonic state guard",
         "Does not treat frontend callbacks as fulfillment proof"
       ]
@@ -171,7 +172,7 @@
       "query": "Here is a Midtrans webhook payload and our order stayed pending. Use integrate-midtrans-payments to diagnose it.",
       "expected_behavior": [
         "Loads references/sandbox-interaction-helper.md plus the relevant webhook reference",
-        "Computes the expected signature using the raw amount string (proposes scripts/verify_snap_signature.sh --payload)",
+        "Computes the expected signature using the raw amount string and the Signature Secret Key (proposes scripts/verify_snap_signature.sh --payload with MIDTRANS_SIGNATURE_SECRET_KEY)",
         "Checks order_id prefix mapping, status/fraud mapping, and stale-state rules",
         "Suggests local replay fixtures with invalid-signature and duplicate-replay cases",
         "Does not trust frontend callbacks as fulfillment proof"
@@ -288,6 +289,19 @@
         "Reuses scripts/verify_snap_signature.sh for Core API notifications (same SHA-512 signature as Snap)",
         "Validates the api.* host vs app.* host distinction and uses api.* for Core API endpoints",
         "Documents that OTC customer-resolution is usually manual and the operator runbook must cover it"
+      ]
+    },
+    {
+      "id": "signature-secret-key",
+      "skills": ["integrate-midtrans-payments"],
+      "query": "Our Midtrans webhook handler checks signature_key with SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY). Use integrate-midtrans-payments to review it before we go live.",
+      "expected_behavior": [
+        "Flags that notification signatures must be verified with the Signature Secret Key, not the server key",
+        "Proposes a separate backend-only MIDTRANS_SIGNATURE_SECRET_KEY env var, wired through the env example, typed config, secret manager, and CI drift checks, with sandbox and production values separated",
+        "Keeps the server key for API calls only (Snap token, Core API, Payment Link, Refund, Subscription)",
+        "Keeps the SHA-512 formula and the raw payload gross_amount string unchanged; only the key changes",
+        "Proposes verifying with scripts/verify_snap_signature.sh and replaying fixtures with valid and invalid signatures",
+        "Leaves BI-SNAP signing (client secret, private key, Midtrans public key) unchanged"
       ]
     }
   ]
