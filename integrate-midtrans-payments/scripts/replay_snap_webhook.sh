@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Replay a Snap webhook against a merchant's local handler.
 #
-# Builds a Snap notification payload, signs it with MIDTRANS_SERVER_KEY using
-# the SHA-512 rule, and POSTs it to a target URL. Used to exercise the
+# Builds a Snap notification payload, signs it with MIDTRANS_SIGNATURE_SECRET_KEY
+# using the SHA-512 rule, and POSTs it to a target URL. Used to exercise the
 # merchant's webhook handler in isolation (idempotency, signature checks,
 # state transitions) without driving a real payment.
 #
 # Safety (two independent axes):
-#   - Server key: refuses if MIDTRANS_SERVER_KEY does not start with "SB-".
+#   - Signature key: refuses if MIDTRANS_SIGNATURE_SECRET_KEY lacks "SB-".
 #     Use --allow-production only with explicit merchant approval.
 #   - Target URL: refuses non-localhost targets by default. localhost,
 #     127.0.0.1, ::1, 0.0.0.0, and *.local are allowed. Anything else
@@ -15,12 +15,12 @@
 #     --remote-target. Together with --allow-production this means an
 #     accidental "replay production-key notification against a remote URL"
 #     needs two opt-in flags, not one.
-#   - --dry-run does not POST and skips target URL safety checks. Server-key
+#   - --dry-run does not POST and skips target URL safety checks. Key
 #     safety still applies because dry-run prints a signed payload.
-#   - Server key never echoed.
+#   - Signature secret key never echoed.
 #
 # Inputs (env or args):
-#   MIDTRANS_SERVER_KEY                  required (sandbox key)
+#   MIDTRANS_SIGNATURE_SECRET_KEY        required (sandbox key)
 #   --target-url URL                     where to POST the notification
 #   --order-id ID                        notification order_id
 #   --status-code 200                    notification status_code (default 200)
@@ -30,7 +30,7 @@
 #   --payment-type credit_card           payment_type (default credit_card)
 #   --fixture FILE                       load JSON template, override above
 #   --dry-run                            print only, do not POST
-#   --allow-production                   bypass server-key sandbox-only safety
+#   --allow-production                   bypass the sandbox-only key safety
 #   --remote-target                      allow non-localhost target URL
 #
 # Exit codes: 0 = posted (or printed), 1 = HTTP non-2xx, 2 = bad input.
@@ -72,13 +72,17 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${MIDTRANS_SERVER_KEY:-}" ]]; then
-  echo "MIDTRANS_SERVER_KEY env var is required" >&2
+if [[ -z "${MIDTRANS_SIGNATURE_SECRET_KEY:-}" ]]; then
+  echo "MIDTRANS_SIGNATURE_SECRET_KEY env var is required" >&2
+  if [[ -n "${MIDTRANS_SERVER_KEY:-}" ]]; then
+    echo "MIDTRANS_SERVER_KEY is set, but notification signatures no longer use the server key." >&2
+    echo "Copy the Signature Secret Key from the Midtrans dashboard into MIDTRANS_SIGNATURE_SECRET_KEY." >&2
+  fi
   exit 2
 fi
 
-if [[ "$MIDTRANS_SERVER_KEY" != SB-* && "$ALLOW_PRODUCTION" != 1 ]]; then
-  echo "MIDTRANS_SERVER_KEY does not look like a sandbox key (no SB- prefix)." >&2
+if [[ "$MIDTRANS_SIGNATURE_SECRET_KEY" != SB-* && "$ALLOW_PRODUCTION" != 1 ]]; then
+  echo "MIDTRANS_SIGNATURE_SECRET_KEY does not look like a sandbox key (no SB- prefix)." >&2
   echo "Refusing to run. Pass --allow-production if this is intentional." >&2
   exit 2
 fi
@@ -155,7 +159,7 @@ if [[ "$DRY_RUN" != 1 && "$REMOTE_TARGET" != 1 ]]; then
   fi
 fi
 
-SIGNATURE="$(printf '%s' "${ORDER_ID}${STATUS_CODE}${GROSS_AMOUNT}${MIDTRANS_SERVER_KEY}" \
+SIGNATURE="$(printf '%s' "${ORDER_ID}${STATUS_CODE}${GROSS_AMOUNT}${MIDTRANS_SIGNATURE_SECRET_KEY}" \
   | openssl dgst -sha512 -hex \
   | awk '{print $NF}')"
 

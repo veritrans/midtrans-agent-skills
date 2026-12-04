@@ -15,8 +15,8 @@ update too.
 1. **No network calls except `replay_snap_webhook.sh`**, which only POSTs to
    a target the operator names. No script reaches out to Midtrans.
 2. **No production-key payment creation, ever.** Scripts that need
-   `MIDTRANS_SERVER_KEY` refuse keys that do not start with `SB-` unless the
-   operator passes `--allow-production`. Even with that flag, no script
+   `MIDTRANS_SIGNATURE_SECRET_KEY` refuse keys that do not start with `SB-`
+   unless the operator passes `--allow-production`. Even with that flag, no script
    creates a real charge; the most they do is POST to the operator's own
    webhook URL.
 3. **No secrets printed to stdout.** Stdout is reserved for machine-parseable
@@ -67,7 +67,7 @@ We do not recommend installing it system-wide.
 
 | Script | Purpose | Algorithm anchor |
 | --- | --- | --- |
-| `verify_snap_signature.sh` | Verify Snap / Core API notification signature | `SHA-512(order_id + status_code + gross_amount + serverKey)` |
+| `verify_snap_signature.sh` | Verify Snap / Core API notification signature | `SHA-512(order_id + status_code + gross_amount + signatureSecretKey)` |
 | `replay_snap_webhook.sh` | Build, sign, and POST a Snap notification to a local handler | Same SHA-512 rule above |
 | `sign_bisnap_transaction.py` | Compute BI-SNAP transactional `X-SIGNATURE` | HMAC-SHA512 base64 over `method:path:accessToken:bodyHashHex:timestamp` |
 | `sign_bisnap_access_token.py` | Compute BI-SNAP access-token `X-SIGNATURE` | RSA-SHA256 base64 over `clientId|timestamp` |
@@ -82,23 +82,24 @@ We do not recommend installing it system-wide.
 **"My Snap webhook handler rejects everything as bad signature."**
 
 ```bash
-export MIDTRANS_SERVER_KEY=SB-Mid-server-test
+export MIDTRANS_SIGNATURE_SECRET_KEY=SB-signature-secret-test
 ./scripts/verify_snap_signature.sh --payload assets/fixtures/snap-notification-settlement.json
 ```
 
-The bundled Snap fixtures are signed with `SB-Mid-server-test` for deterministic
-local checks. If you use a different sandbox key, regenerate the fixture with
+The bundled Snap fixtures are signed with `SB-signature-secret-test` for
+deterministic local checks. If you use a different sandbox Signature Secret Key, regenerate the fixture with
 `replay_snap_webhook.sh --dry-run` or verify a real payload from your sandbox
 environment instead.
 
 If the script reports `OK` but your handler reports invalid, the bug is in
-the handler's signature construction (most often: it reformatted
+the handler's signature construction (most often: it still hashes with the
+server key instead of the Signature Secret Key, or it reformatted
 `gross_amount` before hashing).
 
 **"I want to test my handler is idempotent."**
 
 ```bash
-export MIDTRANS_SERVER_KEY=SB-Mid-server-...
+export MIDTRANS_SIGNATURE_SECRET_KEY=SB-...
 ./scripts/replay_snap_webhook.sh \
   --target-url http://localhost:3000/api/payment/webhook \
   --fixture assets/fixtures/snap-notification-settlement.json

@@ -127,7 +127,7 @@ Recurring payments use a separate notification URL when the merchant configures 
 - **Payment Notification URL** — for one-time transactions.
 - **Recurring Notification URL** — for subscription or recurring charges when the merchant configures a separate recurring endpoint.
 
-If the Recurring Notification URL is not set, recurring notifications fall back to the Payment Notification URL. Both URLs use the same SHA-512 signature over `order_id + status_code + gross_amount + serverKey`. `scripts/verify_snap_signature.sh` works unchanged.
+If the Recurring Notification URL is not set, recurring notifications fall back to the Payment Notification URL. Both URLs use the same SHA-512 signature over `order_id + status_code + gross_amount + signatureSecretKey`, keyed with the Signature Secret Key (not the server key). `scripts/verify_snap_signature.sh` works unchanged.
 
 The skill should:
 

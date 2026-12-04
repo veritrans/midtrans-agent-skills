@@ -18,7 +18,7 @@ Refresh current Midtrans product/API details from `https://docs.midtrans.com/llm
 
 Keep sandbox and production isolated:
 
-- server key/client key for Snap/Core,
+- server key, Signature Secret Key, and client key for Snap/Core,
 - BI-SNAP client id, partner id, channel id, client secret, private/public keys,
 - merchant ids/handles,
 - callback/redirect base URLs,
@@ -93,6 +93,7 @@ Log enough to debug without leaking secrets:
 Redact:
 
 - server key,
+- Signature Secret Key,
 - client secret,
 - private key,
 - access token,

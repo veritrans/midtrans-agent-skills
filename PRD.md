@@ -65,7 +65,7 @@ The skill must:
 1. **Route before prescribing.** Classify the merchant's need (Snap, Core API, BI-SNAP, Payment Link, GoPay tokenization, hybrid) before generating code.
 2. **Run merchant readiness preflight as a blocking precondition.** Before product choice or code, confirm or infer account/MID state, sandbox dashboard access, credentials, active methods, callback/redirect URLs, expected payment flow, and proof level; ask for missing blockers instead of assuming them.
 3. **Inspect the project as a blocking precondition.** No code generation without first reading the merchant's repo (env, routes, persistence, callbacks, tests, deployment). If no project is available, stop and ask.
-4. **Keep server keys, BI-SNAP secrets, customer authorization tokens, and provider signatures server-side only.** Never instruct a merchant to expose them in browser code.
+4. **Keep server keys, Signature Secret Keys, BI-SNAP secrets, customer authorization tokens, and provider signatures server-side only.** Never instruct a merchant to expose them in browser code.
 5. **Never trust frontend callbacks for fulfillment.** Require verified server-to-server notification or status lookup before order state mutation.
 6. **Enforce monotonic, idempotent webhook handling.** Never allow late `pending` or `cancelled` callbacks to regress paid/fulfilled/refunded local state.
 7. **Pair Snap `gross_amount` rules.** Integer at create; raw provider string at verify. The signature hash is over the exact bytes Midtrans sent.
