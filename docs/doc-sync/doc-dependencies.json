@@ -34,7 +34,9 @@
     "https://docs.midtrans.com/reference/auth-payment-api-gopay-tokenization.md",
     "https://docs.midtrans.com/reference/direct-debit-api-gopay-tokenization.md",
     "https://docs.midtrans.com/reference/account-linking-unlinking-notification.md",
-    "https://docs.midtrans.com/reference/testing-gopay-tokenization-bi-snap-on-sandbox.md"
+    "https://docs.midtrans.com/reference/testing-gopay-tokenization-bi-snap-on-sandbox.md",
+    "https://docs.midtrans.com/reference/binding-inquiry-api.md",
+    "https://docs.midtrans.com/reference/cancel-api.md"
   ],
   "core-api-classic.md": [
     "https://docs.midtrans.com/docs/coreapi-card-payment-integration.md",
@@ -60,7 +62,9 @@
   "refund-operations.md": [
     "https://docs.midtrans.com/docs/introduction-to-refund.md",
     "https://docs.midtrans.com/reference/refund-transaction.md",
-    "https://docs.midtrans.com/reference/direct-refund-transaction.md"
+    "https://docs.midtrans.com/reference/direct-refund-transaction.md",
+    "https://docs.midtrans.com/reference/refund-api.md",
+    "https://docs.midtrans.com/docs/what-payment-method-that-have-refund-feature.md"
   ],
   "midtrans-runtime-patterns.md": [
     "https://docs.midtrans.com/docs/transaction-status-cycle.md",

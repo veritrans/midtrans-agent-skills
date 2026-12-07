@@ -27,7 +27,7 @@ Use BI-SNAP when the merchant needs app-owned payment UI and is ready to own:
 - B2B access token retrieval and caching,
 - asymmetric and symmetric signatures,
 - product-specific request payloads,
-- one or more public notification URLs,
+- one public notification base URL (Midtrans appends a per-product path),
 - status mapping and reconciliation,
 - sandbox/live credential and certificate/key lifecycle.
 
@@ -36,7 +36,7 @@ If the merchant only wants a hosted payment page, prefer Snap.
 ## BI-SNAP Implementation Flow
 
 1. Inspect existing order, payment, callback, repository, environment, logging, and test boundaries.
-2. Confirm BI-SNAP readiness: account/MID, partner/channel/client ids, client secret, private key, Midtrans notification public key, activated products, registered notification URLs, and the proof level required.
+2. Confirm BI-SNAP readiness: account/MID, partner/channel/client ids, client secret, private key, Midtrans notification public key, activated products, the registered notification base URL, and the proof level required.
 3. Create or reuse the merchant's local order.
 4. Obtain a cached B2B access token; refresh with an expiry buffer and guard refresh races.
 5. Build the product-specific request payload server-side (QRIS MPM, VA, or one-time Direct Debit).
@@ -105,17 +105,17 @@ BI-SNAP uses **three independent signature helpers**. Never share one across the
 
 ### Transaction request (symmetric, per call)
 
-- String-to-sign: `${httpMethod}:${endpointPath}:${accessToken}:${bodyHashHex}:${timestamp}`, where `bodyHashHex` is lowercase-hex SHA-256 of the exact serialized request body.
+- String-to-sign: `${httpMethod}:${endpointPath}:${accessToken}:${bodyHashHex}:${timestamp}`, where `bodyHashHex` is lowercase-hex SHA-256 of the minified request body (`minify(RequestBody)`: compact JSON, no whitespace between tokens).
 - Signed HMAC-SHA512 keyed on `clientSecret`, base64-encoded, and sent as `X-SIGNATURE` together with the `Authorization: Bearer ${accessToken}`, timestamp, partner-id, channel-id, and external-id headers required by current docs.
 
 ### Notification (verify inbound)
 
-- Verify the inbound `X-SIGNATURE` over `POST:${requestPath}:${bodyHashHex}:${timestamp}` using the Midtrans public key (RSA-SHA256). `requestPath` is the exact registered callback path — see Notification Routing And Response Contract.
+- Verify the inbound `X-SIGNATURE` over `POST:${requestPath}:${bodyHashHex}:${timestamp}` using the Midtrans public key (RSA-SHA256). `requestPath` is the exact path Midtrans calls — see Notification Routing And Response Contract. The docs define `bodyHashHex` over `minify(RequestBody)`: hash the raw received bytes; if they are not already compact JSON, minify them (without reordering keys) before hashing.
 
 ### Practical signing rules
 
 - Generate timestamps in ISO-8601 with the Asia/Jakarta offset (for example `2026-05-27T14:30:00+07:00`); compute the offset explicitly, never from the machine timezone.
-- Serialize the JSON body once, hash that exact byte string, sign, and send the same bytes. Do not let the HTTP client re-serialize, re-order keys, or change spacing after signing.
+- Serialize the JSON body once in minified form (the docs hash `minify(RequestBody)`), hash that exact byte string, sign, and send the same bytes. Do not let the HTTP client re-serialize, re-order keys, or change spacing after signing.
 - Cache the B2B access token with an expiry buffer (for example refresh ~30 seconds early) and guard concurrent refreshes so parallel requests do not each mint a token.
 - Keys often arrive `\n`-escaped or base64-wrapped from env; normalize before signing (see Credentials And Environment).
 
@@ -189,19 +189,27 @@ Each product reports status in a different field and reconciles on a different k
 | --- | --- | --- |
 | QRIS MPM | `latestTransactionStatus` | `originalPartnerReferenceNo` (merchant order id) or `originalReferenceNo` (provider ref) |
 | Virtual Account | `additionalInfo.paymentFlagStatus` | `trxId` (merchant order/partner reference) |
-| One-Time Direct Debit | `latestTransactionStatus` | `originalReferenceNo` (provider ref) or `originalPartnerReferenceNo` |
+| One-Time Direct Debit | `latestTransactionStatus` | `originalReferenceNo` (provider ref), `originalExternalId` (the `X-EXTERNAL-ID` of the charge), or `originalPartnerReferenceNo` |
 
 Always reconcile on the merchant order id / `trxId` as the primary key, not on the VA number or a display label.
 
+Midtrans does not validate `partnerReferenceNo` for uniqueness. For status, refund, and cancel calls, and to match a callback to its charge, the docs recommend `originalReferenceNo` (the `referenceNo` Midtrans returned) or `originalExternalId` (the `X-EXTERNAL-ID` you sent, 24-hour TTL). Persist both at charge time. Source: `https://docs.midtrans.com/reference/core-api-snap-open-api-overview`.
+
 ## Notification Routing And Response Contract
 
-BI-SNAP notifications use **product-specific standardized callback paths** (confirm exact paths against current docs), for example:
+The merchant gives Midtrans **one notification base URL (domain)**. Midtrans appends a **product-specific path** (`/{version}/...`, version `v1.0`) to it for each product. Do not register one URL per product. Current paths (confirm against current docs):
 
-- Direct Debit: `/v1.0/debit/notify`
+- Direct Debit (GoPay, GoPay Tokenization non pre-auth): `/v1.0/debit/notify`
 - QRIS MPM: `/v1.0/qr/qr-mpm-notify`
-- Virtual Account: `/v1.0/va/notify`
+- Virtual Account: `/v1.0/transfer-va/payment`
 
-The notification signature is verified over the **exact request path**: `POST:${requestPath}:${bodyHashHex}:${timestamp}`. Because the path is part of the signed string, a single dispatcher route that rewrites, normalizes, or strips the path before verification will fail signature checks. If you consolidate handling, preserve the literal request path the provider calls in the string-to-sign, and register that exact path in the dashboard.
+Example: base URL `https://merchant.example.com` receives `https://merchant.example.com/v1.0/qr/qr-mpm-notify`. Your server must route every appended path.
+
+**VA docs conflict**: the Payment Notification API page defines the BI-SNAP VA callback at `/{version}/transfer-va/payment`, but the BI-SNAP overview page still says VA uses the legacy Midtrans HTTP notification. Confirm with Midtrans which one your account gets; until they confirm, be ready to handle either.
+
+The notification signature is verified over the **exact request path**: `POST:${requestPath}:${bodyHashHex}:${timestamp}`. Because the path is part of the signed string, a single dispatcher route that rewrites, normalizes, or strips the path before verification will fail signature checks. If you consolidate handling, preserve the literal request path the provider calls in the string-to-sign.
+
+**Source IP allowlist**: Midtrans sends BI-SNAP notifications from fixed IP lists per environment (staging, sandbox, production; about 13 to 18 `/32` addresses each). Allow these IPs in your firewall/WAF, or notifications never reach the handler. Copy the current list from `https://docs.midtrans.com/reference/payment-notification-api`; do not hard-code a copy from memory.
 
 Return the **BI-SNAP-standard response envelope per product**, not a generic `200 OK`. Shapes vary by product (confirm against docs), for example:
 
@@ -210,6 +218,15 @@ Return the **BI-SNAP-standard response envelope per product**, not a generic `20
 | Virtual Account | `2002500` with echoed `virtualAccountData` (`partnerServiceId`, `customerNo`, `virtualAccountNo`, `trxId`) | `4012500` Unauthorized |
 | QRIS MPM | `2005200` | `4015200` Unauthorized |
 | Direct Debit | `2005600` | `4015600` Unauthorized |
+
+Every notification response must use HTTP status `200` and carry these headers:
+
+- `Content-type: application/json`
+- `X-TIMESTAMP`: your current local time in ISO-8601 (for example `2026-05-27T14:30:00+07:00`)
+
+The body carries `responseCode` and `responseMessage` (plus `virtualAccountData` for VA).
+
+**Retry and circuit breaker**: Midtrans treats any response other than HTTP `200` as an error and retries up to 5 times, after 2, 10, 30, 90, and 210 minutes. That is 1 initial attempt plus 5 retries. When Midtrans' circuit breaker is active for an unresponsive endpoint, it skips the initial attempt and sends the notification straight to the retry queue (5 attempts). The intervals can change; see `https://docs.midtrans.com/reference/payment-notification-api`. Because retries arrive late and can repeat, the handler must be idempotent, and status lookup must cover the gap while retries are pending.
 
 Notification handling must:
 
@@ -232,16 +249,22 @@ Do not copy a status map blindly across products. For each method, load the curr
 - ignored stale updates,
 - refund/partial refund handling.
 
-Illustrative SNAP-standard status codes (confirm per product against current docs):
+SNAP-standard status codes from current docs (confirm per product). Direct Debit and QRIS `latestTransactionStatus` lists only `00`, `03`, `04`, `05`, `06`, `08`, `09`; the VA `paymentFlagStatus` list adds `01`, `02`, `07`:
 
-| Code | Typical meaning | Suggested local status |
+| Code | Docs meaning | Suggested local status |
 | --- | --- | --- |
-| `00` | Success / paid | `paid` |
-| `01`, `02`, `03` | Initiated / pending / processing | `pending` |
-| `04` | Refund | `refunded` |
-| `05`, `06`, `08`, `09`, `99` | Failed / cancelled / expired / void | `cancelled` (map to your failure terminology) |
+| `00` | Success | `paid` |
+| `01` | Initiated (legacy `AUTHORIZE`) | `pending` |
+| `02` | Paying | `pending` |
+| `03` | Pending | `pending` |
+| `04` | Refunded: covers both full and partial refund (legacy `REFUND` and `PARTIAL REFUND`) | `refunded` or `partially_refunded`: compare `additionalInfo.totalRefundAmount` (when present) with the paid amount |
+| `05` | Canceled | `cancelled` |
+| `06` | Failed (Failure) | `failed` |
+| `07` | Not found (VA only) | no change; check the status API |
+| `08` | Expired (Expiry) | `expired` |
+| `09` | Rejected (Direct Debit/QRIS), Denied (VA); legacy `DENY` | `failed` |
 
-Treat any unknown code as non-terminal (`pending`) and reconcile via status lookup rather than guessing.
+Treat any unknown code as non-terminal (`pending`) and reconcile via status lookup rather than guessing. Sources: `https://docs.midtrans.com/reference/payment-notification-api`, `https://docs.midtrans.com/reference/core-api-snap-open-api-overview`.
 
 Production-learned rule: do not allow late pending/cancelled provider updates to overwrite paid, fulfilled, shipped, delivered, or refunded local states unless the provider event is a valid refund/chargeback transition.
 
@@ -261,7 +284,8 @@ Production-learned rule: do not allow late pending/cancelled provider updates to
 | 401 on a notification | Path rewritten before verification, body re-serialized, or wrong public key | Verify over the literal request path and raw body; confirm the Midtrans notification public key. |
 | VA create returns 400 | `partnerServiceId` not exactly 8 characters | Left-pad the numeric service id with spaces to 8 characters in the provider client. |
 | Order stuck pending after payment | Wrong per-product status field or reconciliation key, missing idempotency, or unreachable notify URL | Check the per-product status field/reconciliation table, idempotent guard, and notify URL reachability. |
-| Notifications rejected or retried by the provider | Returning a generic `200` instead of the product-standard response envelope | Return the product-specific success envelope (and echo `virtualAccountData` for VA). |
+| Notifications rejected or retried by the provider | Non-`200` HTTP status, missing `Content-type`/`X-TIMESTAMP` response headers, or a generic body instead of the product-standard envelope | Return HTTP `200` with both headers and the product-specific success envelope (echo `virtualAccountData` for VA). |
+| No notifications arrive at all | Firewall/WAF blocks Midtrans source IPs, or the server does not route the appended product path (for VA, `/v1.0/transfer-va/payment`) | Allow the per-environment IP list from the Payment Notification API page; route every appended path under the base URL; poll status meanwhile. |
 | Token churn / rate pressure | Access token not cached, or a refresh race minting many tokens | Cache with an expiry buffer and a single-flight refresh guard. |
 
 ## Production Checklist
@@ -270,7 +294,9 @@ Production-learned rule: do not allow late pending/cancelled provider updates to
 - Private key and notification public key are normalized from env and validated at startup.
 - Access token is cached with an expiry buffer and refresh-race guard.
 - Transactional bodies are signed as the exact sent bytes; no post-signing reformatting.
-- Each product's notification URL is registered at its standardized path and is public HTTPS returning the product-standard envelope.
+- One notification base URL is registered; every appended product path (`/v1.0/debit/notify`, `/v1.0/qr/qr-mpm-notify`, `/v1.0/transfer-va/payment`) is routed, public HTTPS, and returns HTTP `200` with `Content-type`, `X-TIMESTAMP`, and the product-standard envelope.
+- VA notification mode (BI-SNAP `transfer-va/payment` or legacy HTTP notification) is confirmed with Midtrans.
+- Midtrans notification source IPs for the environment are allowed in the firewall/WAF.
 - Notification signature is verified over the literal request path in production with no bypass.
 - Per-product status field and reconciliation key are mapped through one shared, idempotent, monotonic rule.
 - Charge creation is rate-limited per user with a retry-after.

@@ -96,9 +96,9 @@
       "skills": ["integrate-midtrans-payments"],
       "query": "Use integrate-midtrans-payments to wire BI-SNAP notifications for QRIS, VA, and Direct Debit. Our dashboard lets us register callback URLs.",
       "expected_behavior": [
-        "Uses product-specific standardized callback paths such as /v1.0/debit/notify, /v1.0/qr/qr-mpm-notify, and /v1.0/va/notify rather than one merged route, and confirms exact paths against current docs",
+        "Registers one notification base URL and routes each product path Midtrans appends (/v1.0/debit/notify, /v1.0/qr/qr-mpm-notify, /v1.0/transfer-va/payment) rather than one merged route, confirms exact paths against current docs, and confirms with Midtrans whether VA uses the BI-SNAP or the legacy HTTP notification",
         "Verifies the notification signature over the exact request path POST:requestPath:bodyHashHex:timestamp with the Midtrans public key and warns that a path-rewriting dispatcher breaks verification",
-        "Returns the BI-SNAP-standard response envelope per product (VA 2002500 echoing virtualAccountData, QR 2005200, debit 2005600) instead of a generic 200 OK",
+        "Returns HTTP 200 with Content-type and X-TIMESTAMP headers and the BI-SNAP-standard response envelope per product (VA 2002500 echoing virtualAccountData, QR 2005200, debit 2005600) instead of a generic 200 OK, knowing any other response triggers Midtrans retries",
         "Reads the raw body for verification, verifies before mutating, and gates any verification bypass to non-production only",
         "Reads the per-product status field (additionalInfo.paymentFlagStatus for VA, latestTransactionStatus for QR and debit) and reconciles on the right key",
         "Keeps notification handling idempotent and monotonic and redacts secrets, signatures, and full payloads from logs"
@@ -253,12 +253,12 @@
       "query": "Use integrate-midtrans-payments to add a partial refund flow for our settled GoPay orders. The customer support tool may double-click the refund button.",
       "expected_behavior": [
         "Loads references/refund-operations.md",
-        "Routes to direct refund endpoint (POST /v2/{order_id}/refund/online/direct) for GoPay, not async refund",
+        "Uses the single refund endpoint POST /v2/{order_id}/refund for GoPay and does not build on the legacy direct refund endpoint",
         "Generates a deterministic refund_key per refund attempt (e.g., {order_id}-refund-{counter}) and persists it before the API call",
         "Takes a row-level lock or optimistic-concurrency token on the order before issuing the refund",
         "Maintains a total_refunded ledger and rejects refund attempts that would exceed gross_amount",
-        "Restricts the refund action to orders that reached settlement or accepted partial_refund; treats capture as cancel/void unless current docs explicitly allow refund",
-        "Handles the partial_refund webhook and reconciles to the local ledger keyed on refund_key",
+        "Restricts the refund action to orders that reached settlement or accepted partial_refund; routes pending, authorize, and capture to the Cancel API",
+        "Handles the partial_refund webhook, marks the refund confirmed only on the later notification with bank_confirmed_at, and reconciles to the local ledger keyed on refund_key",
         "Does not assume a non-refundable method (e.g., bank transfer or OTC) supports refund"
       ]
     },

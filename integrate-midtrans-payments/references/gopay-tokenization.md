@@ -12,6 +12,7 @@ Do not collapse these into one request shape:
 - **Account linking**: customer authorizes the merchant to link a GoPay account.
 - **Linked GoPay wallet payment**: merchant charges using stored customer authorization and current wallet payment option token.
 - **GoPayLater payment**: merchant charges using current `PAY_LATER` payment option token, only when activated and available for the linked account.
+- **Pre-Auth payment**: merchant reserves the linked wallet balance first (`/v1.0/auth/payment`), then captures or voids it. Separate endpoints from Direct Debit; see [Pre-Auth Flow](#pre-auth-flow-authorize-capture-void).
 - **Unlinking**: merchant or provider removes the authorization and local token state must be cleared/reconciled.
 
 ## Token-First State Model
@@ -31,6 +32,16 @@ Persist server-side:
 - non-sensitive provider metadata for audit.
 
 Never return customer authorization tokens, auth codes, payment option tokens, seamless signatures, or provider secrets to the browser.
+
+### Migrating Legacy `account_id` Links
+
+Customers linked through the legacy (classic Core API) GoPay Tokenization flow do not need to relink for BI-SNAP. Swap each stored `account_id` for a customer authorization token with Binding Inquiry:
+
+- do not send `Authorization-Customer` in the header,
+- send the legacy id in the body as `additionalInfo.accountId`,
+- persist the returned `additionalInfo.accessToken` and use it as `Authorization-Customer` from then on.
+
+If the legacy link is already inactive, inquiry returns `4030818` (Inactive Card/Account/Customer). Source: `https://docs.midtrans.com/reference/binding-inquiry-api`.
 
 ## Account Linking Flow
 
@@ -75,6 +86,36 @@ For GoPayLater:
 - keep hidden or disabled until sandbox smoke is verified,
 - include risk/additional data required by Midtrans before production.
 
+Payment option names you may see:
+
+| Value | Meaning | Where it appears |
+| --- | --- | --- |
+| `GOPAY_WALLET` | GoPay balance (Saldo) | Binding Inquiry, Direct Debit and Pre-Auth requests, responses |
+| `PAY_LATER` | GoPayLater | Binding Inquiry, Direct Debit requests, responses |
+| `GOPAY_SAVINGS` | GoPay Tabungan by Jago | Binding Inquiry options; payment option used in Direct Debit responses, notifications and Get Status |
+| `GOPAY_WALLET_POCKET` | Not defined in the docs | Allowed `payOption` value on Pre-Auth (`/v1.0/auth/payment`) only |
+
+Direct Debit request docs list only `GOPAY_WALLET` and `PAY_LATER` as `payOption` input. Pre-Auth lists `GOPAY_WALLET` and `GOPAY_WALLET_POCKET`. A customer upgrading to GoPay Tabungan is one reason the payment option token changes, so refresh inquiry before each payment. Sources: `https://docs.midtrans.com/reference/direct-debit-api-gopay-tokenization`, `https://docs.midtrans.com/reference/auth-payment-api-gopay-tokenization`, `https://docs.midtrans.com/reference/binding-inquiry-api`.
+
+## Pre-Auth Flow (Authorize, Capture, Void)
+
+Pre-Auth reserves the linked customer's balance first and deducts it later. It needs a linked account, and Midtrans must enable it for the merchant. It supports only No PIN transactions.
+
+| Step | Path (POST, BI-SNAP host) | Service code | What it does | Key fields |
+| --- | --- | --- | --- | --- |
+| Authorize | `/v1.0/auth/payment` | 63 | Reserves the balance, nothing is deducted yet | `Authorization-Customer` header, `partnerReferenceNo`, `merchantId`, `amount`, `additionalInfo.payOptionDetails[].payOption` and its `additionalInfo.paymentOptionToken`, optional `additionalInfo.validUpTo` |
+| Capture | `/v1.0/auth/capture` | 65 | Deducts the reserved balance | `originalPartnerReferenceNo`, `originalReferenceNo` (or `additionalData.originalExternalId` after an auth timeout), `partnerCaptureNo`, `merchantId`, `captureAmount` (full capture only) |
+| Void | `/v1.0/auth/void` | 67 | Releases the reserved balance without deducting | `originalPartnerReferenceNo`, `originalReferenceNo` (or `additionalData.originalExternalId`), `partnerVoidNo`, `merchantId` |
+
+How it differs from Direct Debit (`/v1.0/debit/payment-host-to-host`, service code 54):
+
+- Direct Debit deducts in one call; Pre-Auth needs a second call (capture) to move money.
+- An authorization that is not captured before `validUpTo` is cancelled automatically. `validUpTo` is ISO 8601, minimum 20 seconds, maximum 180 days, default 7 days.
+- Void is the Pre-Auth release path. The generic Cancel API section for "GoPay Tokenization (non Pre-Auth)" is for Direct Debit payments.
+- Refund and Get Status work for both.
+
+Sources: `https://docs.midtrans.com/reference/auth-payment-api-gopay-tokenization`, `https://docs.midtrans.com/reference/cancel-api`.
+
 ## Unlinking And Notifications
 
 Unbind through the provider API using the current customer authorization rules. On success, clear or mark local token state as unlinked.
@@ -85,6 +126,28 @@ Account-linking/unlinking notifications should:
 - store or log a safe receipt,
 - reconcile local linked/unlinked status,
 - fall back to Binding Inquiry when notifications are missing or ambiguous.
+
+## Sandbox Testing
+
+Sandbox hosts: Get Auth Code on `merchants-app.sbx.midtrans.com`, other BI-SNAP APIs on `merchants.sbx.midtrans.com`. For GoPay Tokenization in sandbox:
+
+- `X-PARTNER-ID` = sandbox MID,
+- `merchantId` in Get Auth Code = sandbox payment handle (UUID format),
+- ask the Midtrans sales representative for both values.
+
+Only these public sandbox test accounts work. PIN `112233` and OTP `987654` complete linking and payment.
+
+| Phone number | Payment option | Scenario |
+| --- | --- | --- |
+| `+628215023424`, `+628242974268` | GoPay Saldo | Happy flow |
+| `+380441234567`, `+380441234568`, `+918877661234`, `+918877661235` | GoPay Saldo | Happy flow |
+| `+628271939753` | GoPay Saldo | GoPay blocked |
+| `+628242014881` | GoPay Saldo | Insufficient balance |
+| `+628237435829` | GoPay Saldo | Promotion available |
+| `+628103001242` | GoPay Later | Happy flow |
+| Any unregistered number | GoPay Saldo | Not registered: GoPay shows the account creation webview |
+
+Links made in the old sandbox or staging do not work in the new sandbox; link fresh with these numbers. Test balances are shared across all merchants. Source: `https://docs.midtrans.com/reference/testing-gopay-tokenization-bi-snap-on-sandbox`.
 
 ## Debugging Symptoms
 

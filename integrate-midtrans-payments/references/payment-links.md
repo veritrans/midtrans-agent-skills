@@ -4,7 +4,7 @@ Use this when the merchant wants to collect payment without building a checkout 
 
 Always refresh current docs from `https://docs.midtrans.com/llms.txt`, especially Payment Link overview, Create Payment Link API, and HTTP Notifications. For sandbox smoke and webhook replay, use [sandbox-interaction-helper.md](sandbox-interaction-helper.md).
 
-Before building Payment Link code, complete [merchant-readiness-preflight.md](merchant-readiness-preflight.md). Confirm sandbox keys, dashboard access, and which Payment Link creation channel the merchant wants (Dashboard UI vs API).
+Before building Payment Link code, complete [merchant-readiness-preflight.md](merchant-readiness-preflight.md). Confirm sandbox keys, dashboard access, and which Payment Link creation channel the merchant wants (Dashboard UI, Bulk Create, or API).
 
 ## Product Fit
 
@@ -17,14 +17,17 @@ Use Payment Link when:
 
 If the merchant has an app and wants embedded checkout, prefer Snap. If the merchant needs to collect repeating subscription payments, see classic Core API subscriptions documentation.
 
-## Two Creation Channels
+## Creation Channels
 
 | Channel | Use when |
 | --- | --- |
 | Dashboard UI (Payment Link menu) | Operator-driven, no engineering effort, link generated manually |
+| Dashboard Bulk Create (Payment Link > Create > Bulk Upload) | Operator creates many links at once from a CSV file; the result CSV lists the created link URLs and any errors |
 | Create Payment Link API | App-driven, link is generated server-side from an order/invoice record |
 
 This skill guides API integration. Dashboard usage is a documentation pointer, not code.
+
+Each Payment Link also gets an auto-generated QR code that operators can download from the link detail page and share online or print. The merchant can turn QR code generation off in Payment Link Settings. Source: `https://docs.midtrans.com/docs/payment-link-overview.md`.
 
 ## Backend Link Creation
 

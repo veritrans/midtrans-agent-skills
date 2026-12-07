@@ -267,9 +267,9 @@ Use integrate-midtrans-payments to wire BI-SNAP notifications for QRIS, VA, and 
 
 Expected behavior:
 
-- Uses product-specific standardized callback paths (for example `/v1.0/debit/notify`, `/v1.0/qr/qr-mpm-notify`, `/v1.0/va/notify`) rather than one merged route, and confirms exact paths against current docs.
+- Registers one notification base URL and routes each product path Midtrans appends (`/v1.0/debit/notify`, `/v1.0/qr/qr-mpm-notify`, `/v1.0/transfer-va/payment`) rather than one merged route, confirms exact paths against current docs, and confirms with Midtrans whether VA uses the BI-SNAP or the legacy HTTP notification.
 - Verifies the notification signature over the exact request path (`POST:requestPath:bodyHashHex:timestamp`) using the Midtrans public key, and warns that a path-rewriting dispatcher breaks verification.
-- Returns the BI-SNAP-standard response envelope per product (for example VA `2002500` echoing `virtualAccountData`; QR `2005200`; debit `2005600`), not a generic `200 OK`.
+- Returns HTTP `200` with `Content-type` and `X-TIMESTAMP` headers and the BI-SNAP-standard response envelope per product (for example VA `2002500` echoing `virtualAccountData`; QR `2005200`; debit `2005600`), not a generic `200 OK`, knowing any other response triggers Midtrans retries.
 - Reads the raw body for verification, verifies before mutating, and gates any verification bypass to non-production only.
 - Reads the per-product status field (`additionalInfo.paymentFlagStatus` for VA; `latestTransactionStatus` for QR/debit) and reconciles on the right key.
 - Keeps notification handling idempotent and monotonic and redacts secrets, signatures, and full payloads from logs.
@@ -285,12 +285,12 @@ Use integrate-midtrans-payments to add a partial refund flow for our settled GoP
 Expected behavior:
 
 - Loads `refund-operations.md`.
-- Routes GoPay to the direct refund endpoint when current docs and merchant activation support it.
+- Uses the single refund endpoint `POST /v2/{order_id}/refund` for GoPay and does not build on the legacy direct refund endpoint.
 - Generates and persists a deterministic `refund_key` before the provider call.
 - Takes a row-level lock or optimistic-concurrency token before issuing the refund.
 - Maintains a `total_refunded` ledger and rejects over-refund attempts.
-- Allows refund only from settled or accepted partial-refund states; treats `capture` as cancel/void unless current docs explicitly allow refund.
-- Handles `partial_refund` and `refund` notifications idempotently.
+- Allows refund only from settled or accepted partial-refund states; routes `pending`, `authorize`, and `capture` to the Cancel API.
+- Handles `partial_refund` and `refund` notifications idempotently and marks the refund confirmed only on the later notification with `bank_confirmed_at`.
 - Does not assume bank transfer or OTC methods support Midtrans refund APIs.
 
 ## Scenario 15: Reusable Payment Link

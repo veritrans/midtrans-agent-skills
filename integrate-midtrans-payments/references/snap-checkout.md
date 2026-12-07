@@ -67,7 +67,8 @@ Token request checks:
 - Validate `enabled_payments` against the merchant's configured Snap-owned methods before calling the provider.
 - Send `credit_card: { "secure": true }` whenever card payments are in scope, so 3-D Secure is enforced for every card transaction. Gate it on the card method (do not rely on a dashboard default) and keep it out of non-card payloads.
 - Include customer details when available, but do not collect/store unnecessary PII.
-- Set expiry intentionally for async methods. `expiry` controls payment-method expiry; `page_expiry` controls Snap page/token lifetime.
+- Set expiry intentionally for async methods. `expiry` controls payment-method expiry; `page_expiry` controls Snap page/token lifetime. Without `page_expiry`, the Snap token and `redirect_url` stay valid for 24 hours.
+- Keep the request body under 16 KB (about 16,000 characters). For long carts, group `item_details` into fewer lines.
 - Consider a per-transaction `notification_url` only when the project needs route-specific callback handling; otherwise use dashboard Payment Notification URL.
 
 Common `enabled_payments` examples include `credit_card`, `gopay`, `shopeepay`, `bca_va`, `bni_va`, `bri_va`, `permata_va`, `other_va`, `alfamart`, and `indomaret`. Do not assume this list is complete or active for the merchant; confirm against current docs and dashboard activation.
@@ -108,7 +109,7 @@ Example token payload:
 }
 ```
 
-Generate `expiry.start_time` at request time in `yyyy-MM-dd HH:mm:ss +0700`; it is optional, so omit it to default to transaction creation time. The example value above is illustrative only — a past `start_time` shortens or immediately ends the payment window, and async methods (bank transfer, e-wallet) only begin counting from it.
+Generate `expiry.start_time` at request time in `yyyy-MM-dd HH:mm:ss +0700`. It is optional, but if you omit it, the expiry clock for async methods (bank transfer, GoPay, and other methods that go `pending`) starts when the customer selects and confirms a payment channel on the Snap page, not when the token is created. The payment window can then end later than the merchant expects, so send `start_time` when expiry must be predictable. The example value above is illustrative only — a past `start_time` shortens or immediately ends the payment window.
 
 Do not paste a real customer email, real phone number, server key, client key, or full provider response into examples, logs, tickets, or chat.
 
@@ -184,7 +185,7 @@ Frontend callbacks are UX hints only:
 - `onError`: show a retry path and keep the order recoverable.
 - `onClose`: preserve token/order state if the customer can retry; do not assume provider cancellation.
 
-`uiMode: "deeplink"` or `"qr"` can influence e-wallet display in popup/embed flows, but current docs and merchant activation should decide whether to rely on it. Redirect flows can also use finish-url query parameters for customer UX; always confirm current docs before coding this path.
+By default Snap picks GoPay/ShopeePay deeplink on mobile devices and QR on other devices. To force one, popup/embed flows pass the Snap JS option `uiMode` (`deeplink`, `qr`, or `auto`; default `auto`). Redirect flows append Snap options as query parameters to `redirect_url`, for example `?gopayMode=deeplink` or `?language=en&gopayMode=deeplink` (the Technical FAQ lists `qr`, `deeplink`, and `auto` for `gopayMode`). The finish redirect also carries `order_id`, `status_code`, and `transaction_status` query parameters; use them for customer UX only. Always confirm current docs before coding these paths.
 
 `window.snap.hide()` can close a popup programmatically, but local cancellation still needs provider/state reconciliation.
 
@@ -231,7 +232,7 @@ Webhook endpoint requirements:
 3. Map `transaction_status` and `fraud_status` through one shared payment-status rule.
 4. Be idempotent; duplicate notifications must return success after safe processing.
 5. Return 2xx quickly after accepting or safely recording the notification.
-6. Log only allowlisted fields such as order id, payment type, transaction status, fraud status, and provider reference.
+6. Log only allowlisted fields such as order id, payment type, transaction status, fraud status, and provider reference. When Snap collects customer details (`collect_*`), the payload carries them in `customer_details` (name, email, phone, address); treat them as PII and keep them out of logs.
 
 Status rules:
 
@@ -297,7 +298,8 @@ Load current docs before implementing any advanced feature. These are decision p
 | `expiry` | Async method availability must match order expiry | Include `start_time` explicitly when the merchant needs deterministic expiry. |
 | `page_expiry` | Snap page/token should close before default lifetime | Use for short-lived checkout sessions. |
 | `custom_field1`-`custom_field3` | Merchant needs dashboard/search metadata | Keep values non-sensitive and short. |
-| Customer collection controls | Merchant wants Snap to collect name/email/phone/address | Decide which fields are required, optional, or not collected. |
+| Customer collection controls | Merchant wants Snap to collect name/email/phone/address | Set `customer_details.collect_name`, `collect_email`, `collect_phone`, and `collect_address` to `required`, `optional`, or `none` (null or omitted also means not collected). Collected values come back in `customer_details` of HTTP notifications and merchant emails, so treat them as PII and redact them in logs. |
+| Email reminder (`send_email`) | Customers abandon pending payments | Enable in Snap Checkout settings > System > Email reminder, or per transaction with `send_email.reminder.enabled` and `send_email.reminder.delay` (10-60 minutes after token creation). `send_email.token.enabled` emails the Snap link when the token is created. Reminders go out only while the transaction is still pending; set payment expiry longer than the delay. |
 | Dashboard theme/preferences | Merchant wants branded Snap UI | Prefer dashboard configuration over code. |
 | Customer-imposed payment fee | Merchant wants to pass some payment fee to customer | Confirm merchant pricing/legal policy and active method support; add the fee as an item so net `item_details` total still equals `gross_amount`. |
 | Credit card 3DS | Card payments are enabled | Send `credit_card: { "secure": true }` in the token request so 3DS is enforced per transaction. Keep it enabled unless Midtrans and merchant risk owners explicitly approve otherwise; gate it on the card method so non-card payloads stay clean. |
@@ -305,12 +307,15 @@ Load current docs before implementing any advanced feature. These are decision p
 | Recurring card payment | Subscription or scheduled billing | Separate first-payment tokenization from later recurring charges. |
 | Pre-authorization / capture later | Merchant ships later or needs manual review | Track authorization, capture, and expiry states distinctly. |
 | Online/offline installment | Merchant offers installment plans | Confirm bank/channel activation and valid term values. |
-| BIN filter / bank routing | Merchant needs card routing or issuer filtering | Keep rules explicit and test sandbox declines. |
+| BIN filter | Merchant accepts or rejects cards by BIN, issuer, or issuing country | `credit_card.whitelist_bins` / `blacklist_bins` accept BIN prefixes (1-8 digits), issuing bank codes (for example `bni`), and ISO 3166-1 alpha-3 issuing-country codes (for example `IDN`, `USA`; case-insensitive). Keep rules explicit and test sandbox declines. |
+| Acquiring bank routing | Merchant needs card transactions routed to a specific acquiring bank | `credit_card.bank` fixes one acquirer; `credit_card.bank_routing.bin` maps an acquirer code to BIN prefixes, card type (`debit`/`credit`), or issuing bank codes. When rules conflict, Snap applies them in this priority: 1) whitelist/blacklist BINs, 2) online installment routing, 3) `bank_routing`, 4) `bank`. Unmatched cards go to `bank`, or a random acquirer when none is set. Use only acquirers active for the merchant account. |
 | GoPay callback URL | Merchant needs mobile return behavior after e-wallet flow | Confirm deeplink vs QR behavior on desktop, Android, and iOS. |
 | Custom VA number/description | Merchant wants bank-transfer reconciliation UX | Validate bank support, length, and uniqueness rules. |
 | Convenience-store receipt text | Merchant wants clearer OTC payment instructions | Keep text customer-safe and localized. |
 | Item-level discount | Merchant needs line-item discount visibility | Use negative-price items only when net total equals `gross_amount`. |
 | Promo management | Merchant wants dashboard-managed promotions | Do not implement duplicate promo logic in the app unless business rules require it. |
+
+Source: `https://docs.midtrans.com/docs/snap-advanced-feature.md` (also for the expiry, request size, token lifetime, and `uiMode`/`gopayMode` notes above).
 
 Do not enable an advanced feature just because it exists. Tie every feature to a merchant need, dashboard activation, local state impact, and test evidence.
 
