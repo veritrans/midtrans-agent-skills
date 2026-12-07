@@ -110,7 +110,7 @@ BI-SNAP uses **three independent signature helpers**. Never share one across the
 
 ### Notification (verify inbound)
 
-- Verify the inbound `X-SIGNATURE` over `POST:${requestPath}:${bodyHashHex}:${timestamp}` using the Midtrans public key (RSA-SHA256). `requestPath` is the exact path Midtrans calls — see Notification Routing And Response Contract. The docs define `bodyHashHex` over `minify(RequestBody)`: hash the raw received bytes; if they are not already compact JSON, minify them (without reordering keys) before hashing.
+- Verify the inbound `X-SIGNATURE` over `POST:${requestPath}:${bodyHashHex}:${timestamp}` using the Midtrans public key (RSA-SHA256). `requestPath` is the exact path Midtrans calls — see Notification Routing And Response Contract. Hash the raw received bytes exactly as they arrive. The docs write `minify(RequestBody)` because Midtrans signs the compact body it sends. Do not parse, re-serialize, or re-minify the body before hashing: that can change escaping, number format, or key order and break verification.
 
 ### Practical signing rules
 

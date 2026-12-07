@@ -131,6 +131,8 @@ Use webhook replay to test the merchant's handler even when dashboard callbacks 
 5. Replay the same payload and verify no duplicate fulfillment.
 6. Change the signature and verify rejection.
 
+On accounts created before 28 October 2026, the sandbox Signature Secret Key starts with the same value as the sandbox server key. A replay signed with it then also passes a handler that wrongly hashes with the server key. For a local replay, configure the handler with a test Signature Secret Key that differs from the server key (for example the fixtures' `SB-signature-secret-test`) and sign with that value; a handler that uses the server key then rejects it. An end-to-end test with real Midtrans notifications needs the sandbox Signature Secret Key regenerated so the two keys differ. That changes signing for every system on that sandbox account, so do it only with the merchant's approval.
+
 Copy-safe signature helper:
 
 ```bash
