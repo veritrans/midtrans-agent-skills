@@ -37,7 +37,7 @@ Same Basic Auth as Snap:
 - Production endpoint root: `https://api.midtrans.com`
 - Header: `Authorization: Basic base64(serverKey + ":")`
 
-The same server key works for Snap, classic Core API, Payment Link, and Refund API calls. It does not verify notification signatures; that is the Signature Secret Key's job (see Status Mapping). The two host families (`api.*` for Core API and `app.*` for Snap) must not be mixed — see [snap-checkout.md](snap-checkout.md).
+A merchant can have up to 10 server keys. Each key has its own permissions (None, Read, or Write per product: Snap Checkout, Core API, Payment Link, Invoicing, Subscriptions; plus Expire, Cancel, and Refund capabilities) and an optional expiry date. A call without the needed permission returns **403 Forbidden**. A server key is shown only once, when it is generated; rotate by generating a new key, deploying it, and then revoking the old one. Any server key with the right permissions works for Snap, classic Core API, Payment Link, and Refund API calls. It does not verify notification signatures; that is the Signature Secret Key's job (see Status Mapping). The two host families (`api.*` for Core API and `app.*` for Snap) must not be mixed — see [snap-checkout.md](snap-checkout.md).
 
 ## Card Payment Flow
 

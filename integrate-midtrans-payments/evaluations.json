@@ -297,6 +297,8 @@
       "query": "Our Midtrans webhook handler checks signature_key with SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY). Use integrate-midtrans-payments to review it before we go live.",
       "expected_behavior": [
         "Flags that notification signatures must be verified with the Signature Secret Key, not the server key",
+        "Explains that on accounts created before 28 October 2026 the two keys start equal, so the handler may pass today and fail after a new server key or a Signature Secret Key regenerate",
+        "Recommends accepting either the old or the new Signature Secret Key during a rotation, because retries can carry the old signature",
         "Proposes a separate backend-only MIDTRANS_SIGNATURE_SECRET_KEY env var, wired through the env example, typed config, secret manager, and CI drift checks, with sandbox and production values separated",
         "Keeps the server key for API calls only (Snap token, Core API, Payment Link, Refund, Subscription)",
         "Keeps the SHA-512 formula and the raw payload gross_amount string unchanged; only the key changes",

@@ -17,7 +17,7 @@ Start every task by checking `https://docs.midtrans.com/llms.txt`, then load the
 - Never expose server key to browser/mobile clients.
 - Snap token creation is not equivalent to an assigned payment method. Status lookup may return not found until the customer chooses and proceeds with a payment method.
 - Treat Snap.js/browser callbacks as UX hints only. Before fulfillment, verify via webhook signature and/or server-side status API.
-- Classic Midtrans notification signature uses SHA-512 over `order_id + status_code + gross_amount + signatureSecretKey`. The key is the Signature Secret Key from the dashboard, not the server key; keep both in separate env vars (`MIDTRANS_SERVER_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY`). Use the exact `gross_amount` string from the payload.
+- Classic Midtrans notification signature uses SHA-512 over `order_id + status_code + gross_amount + signatureSecretKey`. The key is the Signature Secret Key from the dashboard, not the server key; keep both in separate env vars (`MIDTRANS_SERVER_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY`). During a Signature Secret Key rotation, accept either the old or the new key until retries signed with the old key stop. Use the exact `gross_amount` string from the payload.
 - Map `capture` with accepted fraud status and `settlement` to paid. Map deny/cancel/expire/failure to cancelled or failed. Map refund statuses to refunded. Keep project-specific order terminology explicit.
 
 ## BI-SNAP

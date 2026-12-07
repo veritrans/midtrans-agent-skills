@@ -398,6 +398,8 @@ Our Midtrans webhook handler checks signature_key with SHA512(order_id + status_
 Expected behavior:
 
 - Flags that notification signatures must be verified with the Signature Secret Key, not the server key.
+- Explains that on accounts created before 28 October 2026 the two keys start equal, so the handler may pass today and fail after a new server key or a Signature Secret Key regenerate.
+- Recommends accepting either the old or the new Signature Secret Key during a rotation.
 - Proposes a separate backend-only `MIDTRANS_SIGNATURE_SECRET_KEY`, wired through env example, typed config, secret manager, and CI drift checks, with sandbox and production values separated.
 - Keeps the server key for API calls only.
 - Keeps the SHA-512 formula and raw `gross_amount` string unchanged; only the key changes.

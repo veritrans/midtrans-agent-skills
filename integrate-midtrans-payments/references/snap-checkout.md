@@ -210,7 +210,17 @@ Classic notification signature:
 SHA512(order_id + status_code + gross_amount + signatureSecretKey)
 ```
 
-`signatureSecretKey` is the merchant's **Signature Secret Key** from the Midtrans dashboard (`MIDTRANS_SIGNATURE_SECRET_KEY`). It is a different secret from the server key: the server key authenticates API calls, the Signature Secret Key verifies notifications. Do not verify with the server key; a handler that does rejects every genuine notification.
+`signatureSecretKey` is the merchant's **Signature Secret Key** (`MIDTRANS_SIGNATURE_SECRET_KEY`). Since 28 October 2026, Midtrans signs notifications with it instead of the server key. The server key authenticates API calls; the Signature Secret Key verifies `signature_key`. Never verify with the server key.
+
+### Signature Secret Key
+
+- **Where to find it:** Midtrans Dashboard → **Settings > Access Keys** → **Payment** tab → eye icon next to **Signature Secret Key**. The dashboard asks for the 2FA code when 2FA is active. Sandbox and production keys are different.
+- **Scope:** it computes `signature_key` in HTTP(S) notifications and in some API responses, such as Get Status.
+- **Accounts that integrated before 28 October 2026:** the Signature Secret Key starts with the same value as the default server key (`<Merchant ID>-DEFAULT-PAYMENT-CLIENT`). A handler that still hashes with the server key keeps passing until the merchant generates and uses a new server key, or regenerates the Signature Secret Key. After that, every check fails. Treat a server-key handler as a latent outage and fix it before anyone rotates keys.
+- **Rotation:** after **Regenerate**, new notifications use the new key, but retries of earlier notifications can still carry the old signature. During rotation, accept a signature that matches either the old or the new key. Remove the old key when no more notifications arrive with it.
+- **Official libraries and CMS plugins:** the official language libraries and CMS plugins (WooCommerce, Magento, WHMCS, and others) do not check `signature_key`; they fetch the transaction status from Midtrans, so the change does not affect them. Custom handlers and third-party platforms that compute `signature_key` must use the new key.
+
+Source: `https://docs.midtrans.com/docs/access-keys.md` and `https://docs.midtrans.com/docs/https-notification-webhooks.md`.
 
 Use the raw `gross_amount` string from the notification payload. Do not parse and reformat it before hashing.
 
@@ -309,9 +319,10 @@ Do not enable an advanced feature just because it exists. Tie every feature to a
 | Symptom | Likely cause | Agent check |
 | --- | --- | --- |
 | 401 from token endpoint | Wrong key type or sandbox/live mismatch | Check server key is backend-only and endpoint environment matches key environment. |
+| 403 Forbidden from a Midtrans API | The server key has no permission for that product or action | Open the key in **Settings > Access Keys** and check its permissions (None/Read/Write per product; Expire, Cancel, Refund capabilities), or use a key that has them. |
 | Method unavailable in Snap | Method inactive or invalid `enabled_payments` value | Check dashboard activation and local method-to-Snap-code mapping. |
 | Duplicate order id error | Reused provider order id after a transaction exists | Create a new attempt id and keep local order linkage. |
-| Webhook signature mismatch | Handler hashes with the server key instead of the Signature Secret Key, wrong-environment key, or reformatted amount | Confirm the handler reads `MIDTRANS_SIGNATURE_SECRET_KEY` (not the server key) for the same environment, and recompute using the raw `gross_amount` string from the payload. |
+| Webhook signature mismatch | Handler hashes with the server key instead of the Signature Secret Key (fails once the two keys differ, for example after a new server key or a regenerate), wrong-environment key, key rotated without accepting the old key for retries, or reformatted amount | Confirm the handler reads `MIDTRANS_SIGNATURE_SECRET_KEY` (not the server key) for the same environment, and recompute using the raw `gross_amount` string from the payload. |
 | Order remains pending after customer paid | Callback URL unreachable, invalid signature, stale status mapping, or missing idempotency | Inspect webhook logs, status lookup, and state transition guard. |
 | Status lookup returns not found after token creation | Customer has not selected/confirmed a method yet | Treat as not attempted, keep order recoverable. |
 | Popup closes without payment | Customer closed Snap or token/page expired | Preserve order state and show continue/retry options. |

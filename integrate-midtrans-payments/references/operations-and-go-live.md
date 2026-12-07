@@ -34,6 +34,13 @@ Every required runtime variable should be represented in:
 
 Fail fast on missing production secrets. Avoid silent fallback from production to sandbox values.
 
+Server keys and the Signature Secret Key are managed in **Settings > Access Keys**:
+
+- Give each server key only the permissions it needs (None/Read/Write per product; Expire, Cancel, Refund capabilities). A missing permission returns 403 Forbidden.
+- A server key is shown only once. To replace one without downtime: generate a new key, deploy it everywhere, confirm traffic uses it, then revoke the old key. Revoking is immediate and cannot be undone.
+- Generating and using a new server key makes it differ from the Signature Secret Key on accounts created before 28 October 2026. Confirm the notification handler already uses the Signature Secret Key before rotating.
+- When regenerating the Signature Secret Key, accept either the old or the new key until retries signed with the old key stop.
+
 ## Callback URLs
 
 Dashboard/server-to-server notification URLs must be:
@@ -168,7 +175,7 @@ For Refunds:
 
 ## Go-Live Checklist
 
-- Production credentials installed and sandbox credentials removed from production.
+- Production credentials installed and sandbox credentials removed from production, including the production Signature Secret Key in the notification handler.
 - Production callback URLs configured in Midtrans dashboard (Payment Notification URL plus Recurring Notification URL when subscriptions or recurring is in scope).
 - Payment methods activated in production account.
 - Feature flags match activation state.

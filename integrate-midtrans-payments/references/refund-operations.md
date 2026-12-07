@@ -57,7 +57,7 @@ Same shape, different endpoint: `POST {host}/v2/{order_id}/refund/online/direct`
 
 ### Authentication
 
-Same Basic Auth as Snap: `Authorization: Basic base64(serverKey + ":")`.
+Same Basic Auth as Snap: `Authorization: Basic base64(serverKey + ":")`. The server key needs the **Refund transaction** capability; without it Midtrans returns 403 Forbidden.
 
 ## BI-SNAP Refund
 

@@ -52,6 +52,7 @@ If no Midtrans account exists yet, do not implement production cutover tasks. Pr
 Confirm or infer:
 
 - Sandbox server key, client key, and Signature Secret Key exist and are loaded from env or secret manager, not chat.
+- For accounts created before 28 October 2026: whether the merchant has generated a new server key or regenerated the Signature Secret Key. Until then the two keys are equal, so a handler that verifies with the server key still passes and hides the bug.
 - Production credentials are absent from local tests unless the user explicitly approved a live runbook.
 - `is_production` or equivalent cannot accidentally point sandbox keys at production URLs or production keys at sandbox URLs.
 - Base URL overrides, callback URLs, and redirect URLs are environment-specific.
