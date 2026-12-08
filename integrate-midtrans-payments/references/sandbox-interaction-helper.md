@@ -25,8 +25,8 @@ Before any provider call, complete [merchant-readiness-preflight.md](merchant-re
 - Confirm the target environment is sandbox before any live provider call.
 - Prefer environment variables and existing secret loaders over inline keys.
 - Refuse to run live or production-key payment creation as a test. Offer a sandbox equivalent or a dry-run/local verification.
-- Redact server keys, client secrets, private keys, access tokens, customer authorization tokens, auth codes, payment option tokens, signatures, cookies, and unrestricted provider payloads.
-- Keep generated examples copy-safe: use placeholders like `$MIDTRANS_SERVER_KEY`, not real values.
+- Redact server keys, Signature Secret Keys, client secrets, private keys, access tokens, customer authorization tokens, auth codes, payment option tokens, signatures, cookies, and unrestricted provider payloads.
+- Keep generated examples copy-safe: use placeholders like `$MIDTRANS_SERVER_KEY` and `$MIDTRANS_SIGNATURE_SECRET_KEY`, not real values.
 - When credentials are unavailable, still verify local payload builders, signature code, webhook mapping, idempotency, env wiring, and documentation links.
 
 ## Sandbox Evidence To Capture
@@ -125,11 +125,13 @@ If the merchant app already has a token route, prefer exercising the app route i
 Use webhook replay to test the merchant's handler even when dashboard callbacks are not configured yet.
 
 1. Build a fixture with the exact `order_id`, `status_code`, `gross_amount`, and `transaction_status`.
-2. Compute signature with `SHA512(order_id + status_code + gross_amount + serverKey)`.
+2. Compute signature with `SHA512(order_id + status_code + gross_amount + signatureSecretKey)`, using the sandbox Signature Secret Key (not the server key).
 3. Post to the local or public webhook route.
 4. Verify order state changed once.
 5. Replay the same payload and verify no duplicate fulfillment.
 6. Change the signature and verify rejection.
+
+On accounts created before 28 October 2026, the sandbox Signature Secret Key starts with the same value as the sandbox server key. A replay signed with it then also passes a handler that wrongly hashes with the server key. For a local replay, configure the handler with a test Signature Secret Key that differs from the server key (for example the fixtures' `SB-signature-secret-test`) and sign with that value; a handler that uses the server key then rejects it. An end-to-end test with real Midtrans notifications needs the sandbox Signature Secret Key regenerated so the two keys differ. That changes signing for every system on that sandbox account, so do it only with the merchant's approval.
 
 Copy-safe signature helper:
 
@@ -138,7 +140,7 @@ ORDER_ID="ORDER-local-123"
 STATUS_CODE="200"
 GROSS_AMOUNT="10000.00"
 TRANSACTION_STATUS="settlement"
-SIGNATURE="$(printf '%s' "${ORDER_ID}${STATUS_CODE}${GROSS_AMOUNT}${MIDTRANS_SERVER_KEY}" | shasum -a 512 | awk '{print $1}')"
+SIGNATURE="$(printf '%s' "${ORDER_ID}${STATUS_CODE}${GROSS_AMOUNT}${MIDTRANS_SIGNATURE_SECRET_KEY}" | shasum -a 512 | awk '{print $1}')"
 ```
 
 Keep `gross_amount` as the provider string used in the payload. Do not parse and reformat it before hashing. Snap notification amounts arrive as the provider-formatted string (often `"10000.00"` for IDR 10,000); use the exact bytes that came in the payload, not a re-stringified number.
@@ -245,7 +247,7 @@ The skill bundles deterministic helpers under `scripts/` and redacted webhook sh
 
 | When | Use |
 | --- | --- |
-| Verify a Snap notification signature against a bundled payload | `MIDTRANS_SERVER_KEY=SB-Mid-server-test scripts/verify_snap_signature.sh --payload assets/fixtures/snap-notification-settlement.json` |
+| Verify a Snap notification signature against a bundled payload | `MIDTRANS_SIGNATURE_SECRET_KEY=SB-signature-secret-test scripts/verify_snap_signature.sh --payload assets/fixtures/snap-notification-settlement.json` |
 | Replay a Snap notification against the merchant's local webhook | `scripts/replay_snap_webhook.sh --target-url http://localhost:3000/api/payment/webhook --fixture assets/fixtures/snap-notification-settlement.json` |
 | Compute the BI-SNAP transactional `X-SIGNATURE` for a request body | `scripts/sign_bisnap_transaction.py --method POST --path /v1.0/qr/qr-mpm-generate --body-file body.json` |
 | Compute the BI-SNAP access-token `X-SIGNATURE` (asymmetric) | `scripts/sign_bisnap_access_token.py` |
@@ -254,4 +256,4 @@ The skill bundles deterministic helpers under `scripts/` and redacted webhook sh
 | Format `partnerServiceId` for VA payloads | `scripts/format_partner_service_id.sh 12345` |
 | Emit a BI-SNAP-compatible Asia/Jakarta ISO-8601 timestamp | `scripts/bisnap_timestamp.py` |
 
-Scripts that accept `MIDTRANS_SERVER_KEY` refuse production-looking keys unless `--allow-production` is passed. The bundled Snap fixtures are signed with `SB-Mid-server-test` for deterministic local checks; regenerate signatures with the merchant's sandbox key before replaying against real handlers. Redact secrets in any debug output. Read [scripts/README.md](../scripts/README.md) for the full safety model before running anything with real credentials.
+The Snap signature scripts read `MIDTRANS_SIGNATURE_SECRET_KEY` (they refuse to run on `MIDTRANS_SERVER_KEY` alone) and refuse production-looking keys unless `--allow-production` is passed. The bundled Snap fixtures are signed with `SB-signature-secret-test` for deterministic local checks; regenerate signatures with the merchant's sandbox Signature Secret Key before replaying against real handlers. Redact secrets in any debug output. Read [scripts/README.md](../scripts/README.md) for the full safety model before running anything with real credentials.

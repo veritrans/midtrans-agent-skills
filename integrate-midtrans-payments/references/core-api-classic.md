@@ -37,7 +37,7 @@ Same Basic Auth as Snap:
 - Production endpoint root: `https://api.midtrans.com`
 - Header: `Authorization: Basic base64(serverKey + ":")`
 
-The same server key works for Snap, classic Core API, Payment Link, and Refund. The two host families (`api.*` for Core API and `app.*` for Snap) must not be mixed — see [snap-checkout.md](snap-checkout.md).
+A merchant can have up to 10 server keys. Each key has its own permissions (None, Read, or Write per product: Snap Checkout, Core API, Payment Link, Invoicing, Subscriptions; plus Expire, Cancel, and Refund capabilities) and an optional expiry date. A call without the needed permission returns **403 Forbidden**. A server key is shown only once, when it is generated; rotate by generating a new key, deploying it, and then revoking the old one. Any server key with the right permissions works for Snap, classic Core API, Payment Link, and Refund API calls. It does not verify notification signatures; that is the Signature Secret Key's job (see Status Mapping). The two host families (`api.*` for Core API and `app.*` for Snap) must not be mixed — see [snap-checkout.md](snap-checkout.md).
 
 ## Card Payment Flow
 
@@ -158,8 +158,10 @@ Use BI-SNAP VA instead unless the merchant has a documented reason to stay on cl
 Classic Core API uses the same `transaction_status` and `fraud_status` fields as Snap notifications. The signature rule is identical:
 
 ```text
-SHA512(order_id + status_code + gross_amount + serverKey)
+SHA512(order_id + status_code + gross_amount + signatureSecretKey)
 ```
+
+The key is the Signature Secret Key, not the server key — see [snap-checkout.md](snap-checkout.md#webhook-and-status-handling).
 
 `scripts/verify_snap_signature.sh` works for Core API notifications too. Status mapping:
 
@@ -180,8 +182,8 @@ SHA512(order_id + status_code + gross_amount + serverKey)
 
 ## Core API Production Checklist
 
-- Sandbox and production server keys separated.
-- Frontend uses Midtrans client key only; backend uses server key only.
+- Sandbox and production server keys and Signature Secret Keys separated.
+- Frontend uses Midtrans client key only; backend uses server key for API calls and Signature Secret Key for notification verification.
 - All card charges use `authentication: true` unless explicitly waived.
 - Saved-card / one-click flows respect card expiry refresh.
 - 3DS popup/iframe is implemented with backend status verification, not frontend trust.

@@ -2,22 +2,22 @@
 # Verify a Midtrans Snap / Core API notification signature.
 #
 # Algorithm (classic Midtrans):
-#   expected = SHA-512(order_id + status_code + gross_amount + serverKey)
+#   expected = SHA-512(order_id + status_code + gross_amount + signatureSecretKey)
 #
-# Matches the verification rule documented at
-# integrate-midtrans-payments/references/snap-checkout.md and what merchant
-# production handlers compute.
+# The key is the Signature Secret Key, not the server key (the server key is
+# only for API calls). Matches integrate-midtrans-payments/references/
+# snap-checkout.md and what merchant production handlers compute.
 #
 # CRITICAL: use the gross_amount value as it appears in the notification
 # payload, byte for byte. Do not parse, round, or reformat it before hashing.
 #
 # Inputs (env or args):
 #   ORDER_ID, STATUS_CODE, GROSS_AMOUNT, SIGNATURE
-#   MIDTRANS_SERVER_KEY  (sandbox key only; this script refuses production-
+#   MIDTRANS_SIGNATURE_SECRET_KEY  (sandbox key only; refuses production-
 #                         looking keys unless --allow-production is passed)
 #
 # Usage:
-#   MIDTRANS_SERVER_KEY=SB-Mid-server-xxx \
+#   MIDTRANS_SIGNATURE_SECRET_KEY=SB-xxx \
 #     ./verify_snap_signature.sh \
 #       --order-id ORDER-123 --status-code 200 \
 #       --gross-amount 10000.00 --signature <hex>
@@ -53,15 +53,19 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${MIDTRANS_SERVER_KEY:-}" ]]; then
-  echo "MIDTRANS_SERVER_KEY env var is required" >&2
+if [[ -z "${MIDTRANS_SIGNATURE_SECRET_KEY:-}" ]]; then
+  echo "MIDTRANS_SIGNATURE_SECRET_KEY env var is required" >&2
+  if [[ -n "${MIDTRANS_SERVER_KEY:-}" ]]; then
+    echo "MIDTRANS_SERVER_KEY is set, but notification signatures no longer use the server key." >&2
+    echo "Copy the Signature Secret Key from the Midtrans dashboard into MIDTRANS_SIGNATURE_SECRET_KEY." >&2
+  fi
   exit 2
 fi
 
 # Production-key heuristic. Sandbox keys begin with "SB-". Refuse production
 # unless the operator opts in explicitly.
-if [[ "$MIDTRANS_SERVER_KEY" != SB-* && "$ALLOW_PRODUCTION" != 1 ]]; then
-  echo "MIDTRANS_SERVER_KEY does not look like a sandbox key (no SB- prefix)." >&2
+if [[ "$MIDTRANS_SIGNATURE_SECRET_KEY" != SB-* && "$ALLOW_PRODUCTION" != 1 ]]; then
+  echo "MIDTRANS_SIGNATURE_SECRET_KEY does not look like a sandbox key (no SB- prefix)." >&2
   echo "Refusing to run. Pass --allow-production if this is intentional." >&2
   exit 2
 fi
@@ -103,7 +107,7 @@ for v in ORDER_ID STATUS_CODE GROSS_AMOUNT SIGNATURE; do
 done
 
 # printf without trailing newline; openssl reads from stdin.
-EXPECTED="$(printf '%s' "${ORDER_ID}${STATUS_CODE}${GROSS_AMOUNT}${MIDTRANS_SERVER_KEY}" \
+EXPECTED="$(printf '%s' "${ORDER_ID}${STATUS_CODE}${GROSS_AMOUNT}${MIDTRANS_SIGNATURE_SECRET_KEY}" \
   | openssl dgst -sha512 -hex \
   | awk '{print $NF}')"
 
@@ -112,7 +116,7 @@ if [[ "$EXPECTED" == "$SIGNATURE" ]]; then
   exit 0
 fi
 
-# Mismatch report: never echo the server key or the full expected hash to
+# Mismatch report: never echo the signature secret key or the full expected hash to
 # avoid confusion in logs. Show enough to debug payload-shape issues.
 echo "MISMATCH" >&2
 echo "  order_id      = ${ORDER_ID}" >&2

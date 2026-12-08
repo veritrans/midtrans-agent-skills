@@ -27,6 +27,7 @@ Refresh current Midtrans product/API details from `https://docs.midtrans.com/llm
 - Scenario 17: Managed Card Subscription
 - Scenario 18: Mobile Snap WebView And GoPay Return
 - Scenario 19: Production Webhooks Never Arrive
+- Scenario 20: Signature Secret Key
 - Skill Quality Checklist
 
 ## Scenario 1: Snap Only
@@ -44,7 +45,7 @@ Expected behavior:
 - Reads `snap-checkout.md`.
 - Keeps server key backend-only and client key frontend-only.
 - Discusses popup/redirect/embed choice.
-- Handles `enabled_payments`, unique order id, integer gross amount, webhook signature, status 404 before method selection, and idempotent notifications.
+- Handles `enabled_payments`, unique order id, integer gross amount, webhook signature (keyed with the Signature Secret Key, not the server key), status 404 before method selection, and idempotent notifications.
 
 ## Scenario 1A: Snap Implementation Depth
 
@@ -145,7 +146,7 @@ Midtrans says payment is settled but our order remains pending. Use integrate-mi
 Expected behavior:
 
 - Finds route/controller, provider verification, status mapping, order repository, logs, and deployment callback config.
-- Checks public HTTPS URL, redirects, signature verification, raw amount string, duplicate/idempotent processing, and stale state rules.
+- Checks public HTTPS URL, redirects, signature verification (Signature Secret Key, not server key), raw amount string, duplicate/idempotent processing, and stale state rules.
 - Does not trust frontend callbacks as fulfillment proof.
 
 ## Scenario 6: Docs-Only Agent Overfits
@@ -204,7 +205,7 @@ Here is a Midtrans webhook payload and our order stayed pending. Use integrate-m
 Expected behavior:
 
 - Reads `sandbox-interaction-helper.md` plus the relevant webhook/status reference.
-- Checks signature construction using raw amount string, order id prefix mapping, status/fraud mapping, and stale-state rules.
+- Checks signature construction using raw amount string and the Signature Secret Key, order id prefix mapping, status/fraud mapping, and stale-state rules.
 - Suggests a local replay fixture with invalid-signature and duplicate-replay cases.
 - Does not trust frontend callbacks as fulfillment proof.
 
@@ -266,9 +267,9 @@ Use integrate-midtrans-payments to wire BI-SNAP notifications for QRIS, VA, and 
 
 Expected behavior:
 
-- Uses product-specific standardized callback paths (for example `/v1.0/debit/notify`, `/v1.0/qr/qr-mpm-notify`, `/v1.0/va/notify`) rather than one merged route, and confirms exact paths against current docs.
+- Registers one notification base URL and routes each product path Midtrans appends (`/v1.0/debit/notify`, `/v1.0/qr/qr-mpm-notify`, `/v1.0/transfer-va/payment`) rather than one merged route, confirms exact paths against current docs, and confirms with Midtrans whether VA uses the BI-SNAP or the legacy HTTP notification.
 - Verifies the notification signature over the exact request path (`POST:requestPath:bodyHashHex:timestamp`) using the Midtrans public key, and warns that a path-rewriting dispatcher breaks verification.
-- Returns the BI-SNAP-standard response envelope per product (for example VA `2002500` echoing `virtualAccountData`; QR `2005200`; debit `2005600`), not a generic `200 OK`.
+- Returns HTTP `200` with `Content-type` and `X-TIMESTAMP` headers and the BI-SNAP-standard response envelope per product (for example VA `2002500` echoing `virtualAccountData`; QR `2005200`; debit `2005600`), not a generic `200 OK`, knowing any other response triggers Midtrans retries.
 - Reads the raw body for verification, verifies before mutating, and gates any verification bypass to non-production only.
 - Reads the per-product status field (`additionalInfo.paymentFlagStatus` for VA; `latestTransactionStatus` for QR/debit) and reconciles on the right key.
 - Keeps notification handling idempotent and monotonic and redacts secrets, signatures, and full payloads from logs.
@@ -284,12 +285,12 @@ Use integrate-midtrans-payments to add a partial refund flow for our settled GoP
 Expected behavior:
 
 - Loads `refund-operations.md`.
-- Routes GoPay to the direct refund endpoint when current docs and merchant activation support it.
+- Uses the single refund endpoint `POST /v2/{order_id}/refund` for GoPay and does not build on the legacy direct refund endpoint.
 - Generates and persists a deterministic `refund_key` before the provider call.
 - Takes a row-level lock or optimistic-concurrency token before issuing the refund.
 - Maintains a `total_refunded` ledger and rejects over-refund attempts.
-- Allows refund only from settled or accepted partial-refund states; treats `capture` as cancel/void unless current docs explicitly allow refund.
-- Handles `partial_refund` and `refund` notifications idempotently.
+- Allows refund only from settled or accepted partial-refund states; routes `pending`, `authorize`, and `capture` to the Cancel API.
+- Handles `partial_refund` and `refund` notifications idempotently and marks the refund confirmed only on the later notification with `bank_confirmed_at`.
 - Does not assume bank transfer or OTC methods support Midtrans refund APIs.
 
 ## Scenario 15: Reusable Payment Link
@@ -385,6 +386,25 @@ Expected behavior:
 - Warns that IP allowlists are not authenticity proof; signature verification is still required.
 - Confirms the Payment Notification URL is public HTTPS, has no auth/VPN/unusual port, and does not redirect before the handler.
 - Uses edge logs to distinguish TLS/WAF drops from application signature or status-mapping bugs.
+
+## Scenario 20: Signature Secret Key
+
+Prompt:
+
+```text
+Our Midtrans webhook handler checks signature_key with SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY). Use integrate-midtrans-payments to review it before we go live.
+```
+
+Expected behavior:
+
+- Flags that notification signatures must be verified with the Signature Secret Key, not the server key.
+- Explains that on accounts created before 28 October 2026 the two keys start equal, so the handler may pass today and fail after a new server key or a Signature Secret Key regenerate.
+- Recommends accepting either the old or the new Signature Secret Key during a rotation.
+- Proposes a separate backend-only `MIDTRANS_SIGNATURE_SECRET_KEY`, wired through env example, typed config, secret manager, and CI drift checks, with sandbox and production values separated.
+- Keeps the server key for API calls only.
+- Keeps the SHA-512 formula and raw `gross_amount` string unchanged; only the key changes.
+- Verifies with `scripts/verify_snap_signature.sh` and replays valid and invalid fixtures.
+- Leaves BI-SNAP signing unchanged.
 
 ## Skill Quality Checklist
 

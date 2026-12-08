@@ -67,7 +67,8 @@ Token request checks:
 - Validate `enabled_payments` against the merchant's configured Snap-owned methods before calling the provider.
 - Send `credit_card: { "secure": true }` whenever card payments are in scope, so 3-D Secure is enforced for every card transaction. Gate it on the card method (do not rely on a dashboard default) and keep it out of non-card payloads.
 - Include customer details when available, but do not collect/store unnecessary PII.
-- Set expiry intentionally for async methods. `expiry` controls payment-method expiry; `page_expiry` controls Snap page/token lifetime.
+- Set expiry intentionally for async methods. `expiry` controls payment-method expiry; `page_expiry` controls Snap page/token lifetime. Without `page_expiry`, the Snap token and `redirect_url` stay valid for 24 hours.
+- Keep the request body under 16 KB (about 16,000 characters). For long carts, group `item_details` into fewer lines.
 - Consider a per-transaction `notification_url` only when the project needs route-specific callback handling; otherwise use dashboard Payment Notification URL.
 
 Common `enabled_payments` examples include `credit_card`, `gopay`, `shopeepay`, `bca_va`, `bni_va`, `bri_va`, `permata_va`, `other_va`, `alfamart`, and `indomaret`. Do not assume this list is complete or active for the merchant; confirm against current docs and dashboard activation.
@@ -108,7 +109,7 @@ Example token payload:
 }
 ```
 
-Generate `expiry.start_time` at request time in `yyyy-MM-dd HH:mm:ss +0700`; it is optional, so omit it to default to transaction creation time. The example value above is illustrative only — a past `start_time` shortens or immediately ends the payment window, and async methods (bank transfer, e-wallet) only begin counting from it.
+Generate `expiry.start_time` at request time in `yyyy-MM-dd HH:mm:ss +0700`. It is optional, but if you omit it, the expiry clock for async methods (bank transfer, GoPay, and other methods that go `pending`) starts when the customer selects and confirms a payment channel on the Snap page, not when the token is created. The payment window can then end later than the merchant expects, so send `start_time` when expiry must be predictable. The example value above is illustrative only — a past `start_time` shortens or immediately ends the payment window.
 
 Do not paste a real customer email, real phone number, server key, client key, or full provider response into examples, logs, tickets, or chat.
 
@@ -184,7 +185,7 @@ Frontend callbacks are UX hints only:
 - `onError`: show a retry path and keep the order recoverable.
 - `onClose`: preserve token/order state if the customer can retry; do not assume provider cancellation.
 
-`uiMode: "deeplink"` or `"qr"` can influence e-wallet display in popup/embed flows, but current docs and merchant activation should decide whether to rely on it. Redirect flows can also use finish-url query parameters for customer UX; always confirm current docs before coding this path.
+By default Snap picks GoPay/ShopeePay deeplink on mobile devices and QR on other devices. To force one, popup/embed flows pass the Snap JS option `uiMode` (`deeplink`, `qr`, or `auto`; default `auto`). Redirect flows append Snap options as query parameters to `redirect_url`, for example `?gopayMode=deeplink` or `?language=en&gopayMode=deeplink` (the Technical FAQ lists `qr`, `deeplink`, and `auto` for `gopayMode`). The finish redirect also carries `order_id`, `status_code`, and `transaction_status` query parameters; use them for customer UX only. Always confirm current docs before coding these paths.
 
 `window.snap.hide()` can close a popup programmatically, but local cancellation still needs provider/state reconciliation.
 
@@ -207,8 +208,20 @@ Do not fulfill from Snap JS callbacks. Fulfillment requires a verified notificat
 Classic notification signature:
 
 ```text
-SHA512(order_id + status_code + gross_amount + serverKey)
+SHA512(order_id + status_code + gross_amount + signatureSecretKey)
 ```
+
+`signatureSecretKey` is the merchant's **Signature Secret Key** (`MIDTRANS_SIGNATURE_SECRET_KEY`). Since 28 October 2026, Midtrans signs notifications with it instead of the server key. The server key authenticates API calls; the Signature Secret Key verifies `signature_key`. Never verify with the server key.
+
+### Signature Secret Key
+
+- **Where to find it:** Midtrans Dashboard → **Settings > Access Keys** → **Payment** tab → eye icon next to **Signature Secret Key**. The dashboard asks for the 2FA code when 2FA is active. Sandbox and production keys are different.
+- **Scope:** it computes `signature_key` in HTTP(S) notifications and in some API responses, such as Get Status.
+- **Accounts that integrated before 28 October 2026:** the Signature Secret Key starts with the same value as the default server key, which is listed in **Server Keys** under the name `<Merchant ID>-DEFAULT-PAYMENT-CLIENT`. That is the key's name, not its value; never use it as a key. The dashboard no longer shows that key's value. A merchant who has lost it must generate a new server key, and using the new key makes the two keys differ. A handler that still hashes with the server key keeps passing until the merchant generates and uses a new server key, or regenerates the Signature Secret Key. After that, every check fails. Treat a server-key handler as a latent outage and fix it before anyone rotates keys.
+- **Rotation:** after **Regenerate**, new notifications use the new key, but retries of earlier notifications can still carry the old signature. During rotation, accept a signature that matches either the old or the new key. Remove the old key when no more notifications arrive with it.
+- **Official libraries and CMS plugins:** the official language libraries and CMS plugins (WooCommerce, Magento, WHMCS, and others) do not check `signature_key`; they fetch the transaction status from Midtrans, so the change does not affect them. Custom handlers and third-party platforms that compute `signature_key` must use the new key.
+
+Source: `https://docs.midtrans.com/docs/access-keys.md` and `https://docs.midtrans.com/docs/https-notification-webhooks.md`.
 
 Use the raw `gross_amount` string from the notification payload. Do not parse and reformat it before hashing.
 
@@ -219,7 +232,7 @@ Webhook endpoint requirements:
 3. Map `transaction_status` and `fraud_status` through one shared payment-status rule.
 4. Be idempotent; duplicate notifications must return success after safe processing.
 5. Return 2xx quickly after accepting or safely recording the notification.
-6. Log only allowlisted fields such as order id, payment type, transaction status, fraud status, and provider reference.
+6. Log only allowlisted fields such as order id, payment type, transaction status, fraud status, and provider reference. When Snap collects customer details (`collect_*`), the payload carries them in `customer_details` (name, email, phone, address); treat them as PII and keep them out of logs.
 
 Status rules:
 
@@ -285,7 +298,8 @@ Load current docs before implementing any advanced feature. These are decision p
 | `expiry` | Async method availability must match order expiry | Include `start_time` explicitly when the merchant needs deterministic expiry. |
 | `page_expiry` | Snap page/token should close before default lifetime | Use for short-lived checkout sessions. |
 | `custom_field1`-`custom_field3` | Merchant needs dashboard/search metadata | Keep values non-sensitive and short. |
-| Customer collection controls | Merchant wants Snap to collect name/email/phone/address | Decide which fields are required, optional, or not collected. |
+| Customer collection controls | Merchant wants Snap to collect name/email/phone/address | Set `customer_details.collect_name`, `collect_email`, `collect_phone`, and `collect_address` to `required`, `optional`, or `none` (null or omitted also means not collected). Collected values come back in `customer_details` of HTTP notifications and merchant emails, so treat them as PII and redact them in logs. |
+| Email reminder (`send_email`) | Customers abandon pending payments | Enable in Snap Checkout settings > System > Email reminder, or per transaction with `send_email.reminder.enabled` and `send_email.reminder.delay` (10-60 minutes after token creation). `send_email.token.enabled` emails the Snap link when the token is created. Reminders go out only while the transaction is still pending; set payment expiry longer than the delay. |
 | Dashboard theme/preferences | Merchant wants branded Snap UI | Prefer dashboard configuration over code. |
 | Customer-imposed payment fee | Merchant wants to pass some payment fee to customer | Confirm merchant pricing/legal policy and active method support; add the fee as an item so net `item_details` total still equals `gross_amount`. |
 | Credit card 3DS | Card payments are enabled | Send `credit_card: { "secure": true }` in the token request so 3DS is enforced per transaction. Keep it enabled unless Midtrans and merchant risk owners explicitly approve otherwise; gate it on the card method so non-card payloads stay clean. |
@@ -293,12 +307,15 @@ Load current docs before implementing any advanced feature. These are decision p
 | Recurring card payment | Subscription or scheduled billing | Separate first-payment tokenization from later recurring charges. |
 | Pre-authorization / capture later | Merchant ships later or needs manual review | Track authorization, capture, and expiry states distinctly. |
 | Online/offline installment | Merchant offers installment plans | Confirm bank/channel activation and valid term values. |
-| BIN filter / bank routing | Merchant needs card routing or issuer filtering | Keep rules explicit and test sandbox declines. |
+| BIN filter | Merchant accepts or rejects cards by BIN, issuer, or issuing country | `credit_card.whitelist_bins` / `blacklist_bins` accept BIN prefixes (1-8 digits), issuing bank codes (for example `bni`), and ISO 3166-1 alpha-3 issuing-country codes (for example `IDN`, `USA`; case-insensitive). Keep rules explicit and test sandbox declines. |
+| Acquiring bank routing | Merchant needs card transactions routed to a specific acquiring bank | `credit_card.bank` fixes one acquirer; `credit_card.bank_routing.bin` maps an acquirer code to BIN prefixes, card type (`debit`/`credit`), or issuing bank codes. When rules conflict, Snap applies them in this priority: 1) whitelist/blacklist BINs, 2) online installment routing, 3) `bank_routing`, 4) `bank`. Unmatched cards go to `bank`, or a random acquirer when none is set. Use only acquirers active for the merchant account. |
 | GoPay callback URL | Merchant needs mobile return behavior after e-wallet flow | Confirm deeplink vs QR behavior on desktop, Android, and iOS. |
 | Custom VA number/description | Merchant wants bank-transfer reconciliation UX | Validate bank support, length, and uniqueness rules. |
 | Convenience-store receipt text | Merchant wants clearer OTC payment instructions | Keep text customer-safe and localized. |
 | Item-level discount | Merchant needs line-item discount visibility | Use negative-price items only when net total equals `gross_amount`. |
 | Promo management | Merchant wants dashboard-managed promotions | Do not implement duplicate promo logic in the app unless business rules require it. |
+
+Source: `https://docs.midtrans.com/docs/snap-advanced-feature.md` (also for the expiry, request size, token lifetime, and `uiMode`/`gopayMode` notes above).
 
 Do not enable an advanced feature just because it exists. Tie every feature to a merchant need, dashboard activation, local state impact, and test evidence.
 
@@ -307,9 +324,10 @@ Do not enable an advanced feature just because it exists. Tie every feature to a
 | Symptom | Likely cause | Agent check |
 | --- | --- | --- |
 | 401 from token endpoint | Wrong key type or sandbox/live mismatch | Check server key is backend-only and endpoint environment matches key environment. |
+| 403 Forbidden from a Midtrans API | The server key has no permission for that product or action | Open the key in **Settings > Access Keys** and check its permissions (None/Read/Write per product; Expire, Cancel, Refund capabilities), or use a key that has them. |
 | Method unavailable in Snap | Method inactive or invalid `enabled_payments` value | Check dashboard activation and local method-to-Snap-code mapping. |
 | Duplicate order id error | Reused provider order id after a transaction exists | Create a new attempt id and keep local order linkage. |
-| Webhook signature mismatch | Wrong server key or reformatted amount | Recompute using raw `gross_amount` string from payload. |
+| Webhook signature mismatch | Handler hashes with the server key instead of the Signature Secret Key (fails once the two keys differ, for example after a new server key or a regenerate), wrong-environment key, key rotated without accepting the old key for retries, or reformatted amount | Confirm the handler reads `MIDTRANS_SIGNATURE_SECRET_KEY` (not the server key) for the same environment, and recompute using the raw `gross_amount` string from the payload. |
 | Order remains pending after customer paid | Callback URL unreachable, invalid signature, stale status mapping, or missing idempotency | Inspect webhook logs, status lookup, and state transition guard. |
 | Status lookup returns not found after token creation | Customer has not selected/confirmed a method yet | Treat as not attempted, keep order recoverable. |
 | Popup closes without payment | Customer closed Snap or token/page expired | Preserve order state and show continue/retry options. |
@@ -318,13 +336,13 @@ Do not enable an advanced feature just because it exists. Tie every feature to a
 
 ## Snap Production Checklist
 
-- Sandbox and production server/client keys are separated.
+- Sandbox and production server keys, client keys, and Signature Secret Keys are separated.
 - Backend token endpoint uses server key only; frontend uses client key only.
 - Sandbox Snap JS URL is not used in production.
 - Production dashboard methods are activated for every `enabled_payments` value.
 - Production Payment Notification URL is public HTTPS and returns 2xx without redirects.
 - Finish/unfinish/error redirects are UX redirects, not fulfillment signals.
-- Signature verification uses the production server key in production.
+- Signature verification uses the production Signature Secret Key in production, never the server key.
 - Webhook handler covers `settlement`, `capture`, `pending`, `deny`, `cancel`, `expire`, `failure`, `refund`, and `partial_refund`.
 - Webhook handler is idempotent and monotonic.
 - Core API status lookup handles not-found-before-method-selection.

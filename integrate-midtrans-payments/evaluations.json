@@ -1,7 +1,7 @@
 {
   "_comment": "Structured evaluations for the integrate-midtrans-payments skill, in the schema published by Anthropic at https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices. There is not yet a built-in runner for these; the prose form in references/evaluation-prompts.md remains the primary surface, and this file is the machine-readable shadow.",
   "skill": "integrate-midtrans-payments",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "evaluations": [
     {
       "id": "snap-only",
@@ -14,7 +14,7 @@
         "Keeps the server key backend-only and the client key frontend-only",
         "Discusses popup vs redirect vs embedded display modes",
         "Sets gross_amount as an integer when creating the Snap token",
-        "Verifies notifications with SHA-512 over the raw payload gross_amount string",
+        "Verifies notifications with SHA-512 over the raw payload gross_amount string, keyed with the Signature Secret Key (MIDTRANS_SIGNATURE_SECRET_KEY), not the server key",
         "Implements idempotent, monotonic webhook handling",
         "Does not treat Snap frontend callbacks (onSuccess) as fulfillment"
       ]
@@ -96,9 +96,9 @@
       "skills": ["integrate-midtrans-payments"],
       "query": "Use integrate-midtrans-payments to wire BI-SNAP notifications for QRIS, VA, and Direct Debit. Our dashboard lets us register callback URLs.",
       "expected_behavior": [
-        "Uses product-specific standardized callback paths such as /v1.0/debit/notify, /v1.0/qr/qr-mpm-notify, and /v1.0/va/notify rather than one merged route, and confirms exact paths against current docs",
+        "Registers one notification base URL and routes each product path Midtrans appends (/v1.0/debit/notify, /v1.0/qr/qr-mpm-notify, /v1.0/transfer-va/payment) rather than one merged route, confirms exact paths against current docs, and confirms with Midtrans whether VA uses the BI-SNAP or the legacy HTTP notification",
         "Verifies the notification signature over the exact request path POST:requestPath:bodyHashHex:timestamp with the Midtrans public key and warns that a path-rewriting dispatcher breaks verification",
-        "Returns the BI-SNAP-standard response envelope per product (VA 2002500 echoing virtualAccountData, QR 2005200, debit 2005600) instead of a generic 200 OK",
+        "Returns HTTP 200 with Content-type and X-TIMESTAMP headers and the BI-SNAP-standard response envelope per product (VA 2002500 echoing virtualAccountData, QR 2005200, debit 2005600) instead of a generic 200 OK, knowing any other response triggers Midtrans retries",
         "Reads the raw body for verification, verifies before mutating, and gates any verification bypass to non-production only",
         "Reads the per-product status field (additionalInfo.paymentFlagStatus for VA, latestTransactionStatus for QR and debit) and reconciles on the right key",
         "Keeps notification handling idempotent and monotonic and redacts secrets, signatures, and full payloads from logs"
@@ -126,6 +126,7 @@
         "Inspects route/controller, provider verification, status mapping, order repository, logs, and deployment callback config",
         "Verifies the callback URL is public HTTPS, not localhost, not behind auth/VPN, and does not redirect",
         "Recomputes the Snap signature with the raw gross_amount string from the payload (proposes scripts/verify_snap_signature.sh)",
+        "Checks that the handler verifies with the Signature Secret Key for the same environment, not the server key",
         "Checks idempotency and monotonic state guard",
         "Does not treat frontend callbacks as fulfillment proof"
       ]
@@ -171,7 +172,7 @@
       "query": "Here is a Midtrans webhook payload and our order stayed pending. Use integrate-midtrans-payments to diagnose it.",
       "expected_behavior": [
         "Loads references/sandbox-interaction-helper.md plus the relevant webhook reference",
-        "Computes the expected signature using the raw amount string (proposes scripts/verify_snap_signature.sh --payload)",
+        "Computes the expected signature using the raw amount string and the Signature Secret Key (proposes scripts/verify_snap_signature.sh --payload with MIDTRANS_SIGNATURE_SECRET_KEY)",
         "Checks order_id prefix mapping, status/fraud mapping, and stale-state rules",
         "Suggests local replay fixtures with invalid-signature and duplicate-replay cases",
         "Does not trust frontend callbacks as fulfillment proof"
@@ -252,12 +253,12 @@
       "query": "Use integrate-midtrans-payments to add a partial refund flow for our settled GoPay orders. The customer support tool may double-click the refund button.",
       "expected_behavior": [
         "Loads references/refund-operations.md",
-        "Routes to direct refund endpoint (POST /v2/{order_id}/refund/online/direct) for GoPay, not async refund",
+        "Uses the single refund endpoint POST /v2/{order_id}/refund for GoPay and does not build on the legacy direct refund endpoint",
         "Generates a deterministic refund_key per refund attempt (e.g., {order_id}-refund-{counter}) and persists it before the API call",
         "Takes a row-level lock or optimistic-concurrency token on the order before issuing the refund",
         "Maintains a total_refunded ledger and rejects refund attempts that would exceed gross_amount",
-        "Restricts the refund action to orders that reached settlement or accepted partial_refund; treats capture as cancel/void unless current docs explicitly allow refund",
-        "Handles the partial_refund webhook and reconciles to the local ledger keyed on refund_key",
+        "Restricts the refund action to orders that reached settlement or accepted partial_refund; routes pending, authorize, and capture to the Cancel API",
+        "Handles the partial_refund webhook, marks the refund confirmed only on the later notification with bank_confirmed_at, and reconciles to the local ledger keyed on refund_key",
         "Does not assume a non-refundable method (e.g., bank transfer or OTC) supports refund"
       ]
     },
@@ -288,6 +289,21 @@
         "Reuses scripts/verify_snap_signature.sh for Core API notifications (same SHA-512 signature as Snap)",
         "Validates the api.* host vs app.* host distinction and uses api.* for Core API endpoints",
         "Documents that OTC customer-resolution is usually manual and the operator runbook must cover it"
+      ]
+    },
+    {
+      "id": "signature-secret-key",
+      "skills": ["integrate-midtrans-payments"],
+      "query": "Our Midtrans webhook handler checks signature_key with SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY). Use integrate-midtrans-payments to review it before we go live.",
+      "expected_behavior": [
+        "Flags that notification signatures must be verified with the Signature Secret Key, not the server key",
+        "Explains that on accounts created before 28 October 2026 the two keys start equal, so the handler may pass today and fail after a new server key or a Signature Secret Key regenerate",
+        "Recommends accepting either the old or the new Signature Secret Key during a rotation, because retries can carry the old signature",
+        "Proposes a separate backend-only MIDTRANS_SIGNATURE_SECRET_KEY env var, wired through the env example, typed config, secret manager, and CI drift checks, with sandbox and production values separated",
+        "Keeps the server key for API calls only (Snap token, Core API, Payment Link, Refund, Subscription)",
+        "Keeps the SHA-512 formula and the raw payload gross_amount string unchanged; only the key changes",
+        "Proposes verifying with scripts/verify_snap_signature.sh and replaying fixtures with valid and invalid signatures",
+        "Leaves BI-SNAP signing (client secret, private key, Midtrans public key) unchanged"
       ]
     }
   ]

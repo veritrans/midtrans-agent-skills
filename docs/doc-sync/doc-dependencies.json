@@ -14,7 +14,8 @@
     "https://docs.midtrans.com/reference/snap-js.md",
     "https://docs.midtrans.com/reference/cancel-a-snap-session.md",
     "https://docs.midtrans.com/reference/expire-a-snap-session.md",
-    "https://docs.midtrans.com/docs/https-notification-webhooks.md"
+    "https://docs.midtrans.com/docs/https-notification-webhooks.md",
+    "https://docs.midtrans.com/docs/access-keys.md"
   ],
   "mobile-sdk.md": [
     "https://docs.midtrans.com/docs/mobile.md",
@@ -33,7 +34,9 @@
     "https://docs.midtrans.com/reference/auth-payment-api-gopay-tokenization.md",
     "https://docs.midtrans.com/reference/direct-debit-api-gopay-tokenization.md",
     "https://docs.midtrans.com/reference/account-linking-unlinking-notification.md",
-    "https://docs.midtrans.com/reference/testing-gopay-tokenization-bi-snap-on-sandbox.md"
+    "https://docs.midtrans.com/reference/testing-gopay-tokenization-bi-snap-on-sandbox.md",
+    "https://docs.midtrans.com/reference/binding-inquiry-api.md",
+    "https://docs.midtrans.com/reference/cancel-api.md"
   ],
   "core-api-classic.md": [
     "https://docs.midtrans.com/docs/coreapi-card-payment-integration.md",
@@ -41,7 +44,8 @@
     "https://docs.midtrans.com/docs/coreapi-e-money-integration.md",
     "https://docs.midtrans.com/docs/coreapi-over-the-counter-payment-integration.md",
     "https://docs.midtrans.com/docs/coreapi-advanced-features.md",
-    "https://docs.midtrans.com/docs/one-click-two-clicks-and-recurring-transaction.md"
+    "https://docs.midtrans.com/docs/one-click-two-clicks-and-recurring-transaction.md",
+    "https://docs.midtrans.com/docs/access-keys.md"
   ],
   "payment-links.md": [
     "https://docs.midtrans.com/docs/payment-link-overview.md",
@@ -58,18 +62,22 @@
   "refund-operations.md": [
     "https://docs.midtrans.com/docs/introduction-to-refund.md",
     "https://docs.midtrans.com/reference/refund-transaction.md",
-    "https://docs.midtrans.com/reference/direct-refund-transaction.md"
+    "https://docs.midtrans.com/reference/direct-refund-transaction.md",
+    "https://docs.midtrans.com/reference/refund-api.md",
+    "https://docs.midtrans.com/docs/what-payment-method-that-have-refund-feature.md"
   ],
   "midtrans-runtime-patterns.md": [
     "https://docs.midtrans.com/docs/transaction-status-cycle.md",
     "https://docs.midtrans.com/reference/transaction-status.md",
-    "https://docs.midtrans.com/reference/http-notification.md"
+    "https://docs.midtrans.com/reference/http-notification.md",
+    "https://docs.midtrans.com/reference/handle-notifications.md"
   ],
   "operations-and-go-live.md": [
     "https://docs.midtrans.com/docs/switching-to-production-mode.md",
     "https://docs.midtrans.com/docs/ip-address.md",
     "https://docs.midtrans.com/reference/setting-up-notification-url.md",
-    "https://docs.midtrans.com/reference/best-practices-to-handle-notification.md"
+    "https://docs.midtrans.com/reference/best-practices-to-handle-notification.md",
+    "https://docs.midtrans.com/docs/access-keys.md"
   ],
   "sandbox-interaction-helper.md": [
     "https://docs.midtrans.com/docs/testing-payment-on-sandbox.md",

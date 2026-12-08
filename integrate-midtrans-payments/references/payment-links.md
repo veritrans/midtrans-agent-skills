@@ -4,7 +4,7 @@ Use this when the merchant wants to collect payment without building a checkout 
 
 Always refresh current docs from `https://docs.midtrans.com/llms.txt`, especially Payment Link overview, Create Payment Link API, and HTTP Notifications. For sandbox smoke and webhook replay, use [sandbox-interaction-helper.md](sandbox-interaction-helper.md).
 
-Before building Payment Link code, complete [merchant-readiness-preflight.md](merchant-readiness-preflight.md). Confirm sandbox keys, dashboard access, and which Payment Link creation channel the merchant wants (Dashboard UI vs API).
+Before building Payment Link code, complete [merchant-readiness-preflight.md](merchant-readiness-preflight.md). Confirm sandbox keys, dashboard access, and which Payment Link creation channel the merchant wants (Dashboard UI, Bulk Create, or API).
 
 ## Product Fit
 
@@ -17,14 +17,17 @@ Use Payment Link when:
 
 If the merchant has an app and wants embedded checkout, prefer Snap. If the merchant needs to collect repeating subscription payments, see classic Core API subscriptions documentation.
 
-## Two Creation Channels
+## Creation Channels
 
 | Channel | Use when |
 | --- | --- |
 | Dashboard UI (Payment Link menu) | Operator-driven, no engineering effort, link generated manually |
+| Dashboard Bulk Create (Payment Link > Create > Bulk Upload) | Operator creates many links at once from a CSV file; the result CSV lists the created link URLs and any errors |
 | Create Payment Link API | App-driven, link is generated server-side from an order/invoice record |
 
 This skill guides API integration. Dashboard usage is a documentation pointer, not code.
+
+Each Payment Link also gets an auto-generated QR code that operators can download from the link detail page and share online or print. The merchant can turn QR code generation off in Payment Link Settings. Source: `https://docs.midtrans.com/docs/payment-link-overview.md`.
 
 ## Backend Link Creation
 
@@ -62,8 +65,10 @@ Persist `payment_url`, the Payment Link `order_id` or `payment_link_id`, expiry,
 Payment Link uses the same notification format as Snap and Core API. Reuse the existing dispatcher and signature verifier:
 
 ```text
-SHA512(order_id + status_code + gross_amount + serverKey)
+SHA512(order_id + status_code + gross_amount + signatureSecretKey)
 ```
+
+The key is the Signature Secret Key (`MIDTRANS_SIGNATURE_SECRET_KEY`), not the server key used for the Payment Link API.
 
 `scripts/verify_snap_signature.sh` works unchanged for Payment Link notifications.
 
@@ -87,7 +92,7 @@ For reusable links (`usage_limit > 1`), reconcile each successful payment as a d
 
 ## Payment Link Production Checklist
 
-- Sandbox and production server keys separated; sandbox URLs not used in production payment workflows.
+- Sandbox and production server keys and Signature Secret Keys separated; sandbox URLs not used in production payment workflows.
 - Production Payment Notification URL configured for the same merchant account; reuse Snap webhook handler.
 - For each `enabled_payments` value: production dashboard activation confirmed.
 - Operator runbook exists for: regenerating a lost link, cancelling a link, marking an offline-paid invoice as paid.
